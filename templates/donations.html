@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Donations | FoodBridge</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+<header>
+    <nav>
+        <a href="/" class="brand">FoodBridge</a>
+        <div class="nav-links">
+            <a href="/">Home</a>
+            <a href="/donations" class="active">Donations</a>
+            <a href="/dashboard">Dashboard &amp; AI</a>
+        </div>
+        <div class="nav-auth">
+            <span id="navUserBadge" class="user-pill hidden"></span>
+            <button id="openAuthBtn" class="btn-outline btn-sm" onclick="openAuthModal()">Sign In / Register</button>
+            <button id="logoutBtn" class="btn-outline btn-sm hidden" onclick="logoutUser()">Logout</button>
+        </div>
+    </nav>
+</header>
+
+<div class="container">
+    <div class="demo-bar">
+        <strong>Quick Demo Switcher:</strong>
+        <button class="btn-secondary btn-sm" onclick="quickDemoLogin('donor@foodbridge.demo', 'demo1234')">Login as Demo Donor</button>
+        <button class="btn-secondary btn-sm" onclick="quickDemoLogin('ngo@foodbridge.demo', 'demo1234')">Login as Verified NGO</button>
+        <button class="btn-secondary btn-sm" onclick="quickDemoLogin('admin@foodbridge.demo', 'admin1234')">Login as Admin</button>
+        <span id="roleHint" style="font-size: 13px; color: var(--muted);"></span>
+    </div>
+
+    <div class="split-grid">
+        <!-- Publish Donation Panel -->
+        <div class="card">
+            <h2 style="margin-bottom: 12px; color: var(--primary-dark);">Publish Surplus Food</h2>
+            <p style="font-size: 13px; color: var(--muted); margin-bottom: 16px;">
+                Sign in as a <strong>Donor</strong> or <strong>Admin</strong> to publish a listing. Use AI RAG Suggest for category &amp; storage advice.
+            </p>
+            <div id="donationFormAlert"></div>
+            <form id="createDonationForm" onsubmit="submitDonation(event)">
+                <div class="form-group">
+                    <label>Food Title *</label>
+                    <input type="text" id="donTitle" required placeholder="e.g. Fresh Veg Pulao &amp; Raita">
+                </div>
+                <div style="margin-bottom: 12px;">
+                    <button type="button" class="btn-secondary btn-sm" onclick="runAISuggest()">
+                        AI RAG Suggest Category &amp; Storage
+                    </button>
+                </div>
+                <div id="aiSuggestBox" class="ai-box hidden"></div>
+
+                <div class="form-group">
+                    <label>Description</label>
+                    <textarea id="donDesc" rows="2" placeholder="Preparation details and packaging"></textarea>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Category *</label>
+                        <select id="donCategory">
+                            <option value="Cooked Meals">Cooked Meals</option>
+                            <option value="Bakery">Bakery</option>
+                            <option value="Fruits">Fruits</option>
+                            <option value="Vegetables">Vegetables</option>
+                            <option value="Dairy &amp; Beverages">Dairy &amp; Beverages</option>
+                            <option value="Packaged Food">Packaged Food</option>
+                            <option value="Other Food">Other Food</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Expiry Window (Hours) *</label>
+                        <input type="number" id="donExpiry" value="4" min="1" max="168" required>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Quantity *</label>
+                        <input type="number" id="donQty" value="25" min="1" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Unit *</label>
+                        <input type="text" id="donUnit" value="packets" required>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Pickup Address *</label>
+                        <input type="text" id="donAddress" placeholder="Dharampeth, Nagpur" required>
+                    </div>
+                    <div class="form-group">
+                        <label>City *</label>
+                        <input type="text" id="donCity" value="Nagpur" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Storage &amp; Allergen Notes</label>
+                    <input type="text" id="donStorage" value="Kept covered in clean food-grade containers">
+                </div>
+                <div class="form-group" style="display: flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="donSafetyConfirm" checked style="width: auto;">
+                    <label for="donSafetyConfirm" style="margin: 0; font-weight: 500;">
+                        I confirm this food is clean, properly stored, and suitable for donation.
+                    </label>
+                </div>
+                <button type="submit" style="width: 100%;">Publish Donation</button>
+            </form>
+        </div>
+
+        <!-- Browse Donations Panel -->
+        <div>
+            <div class="card">
+                <h2 style="margin-bottom: 12px; color: var(--primary-dark);">Available &amp; Active Donations</h2>
+                <div class="toolbar">
+                    <input type="text" id="filterSearch" placeholder="Search food or city..." oninput="loadDonations()">
+                    <select id="filterCategory" onchange="loadDonations()">
+                        <option value="">All Categories</option>
+                        <option value="Cooked Meals">Cooked Meals</option>
+                        <option value="Bakery">Bakery</option>
+                        <option value="Fruits">Fruits</option>
+                        <option value="Vegetables">Vegetables</option>
+                        <option value="Dairy &amp; Beverages">Dairy &amp; Beverages</option>
+                        <option value="Packaged Food">Packaged Food</option>
+                    </select>
+                    <select id="filterStatus" onchange="loadDonations()">
+                        <option value="">All Statuses</option>
+                        <option value="Available">Available</option>
+                        <option value="Requested">Requested</option>
+                        <option value="Accepted">Accepted</option>
+                        <option value="Completed">Completed</option>
+                    </select>
+                    <button class="btn-secondary btn-sm" onclick="loadDonations()">Refresh</button>
+                </div>
+                <div id="donationsActionAlert"></div>
+                <div id="donationsList" class="list-stack">
+                    <p style="color: var(--muted);">Loading donations...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Same Auth Modal -->
+<div id="authModal" class="modal-backdrop hidden">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 id="authModalTitle">Sign In to FoodBridge</h3>
+            <button class="btn-secondary btn-sm" onclick="closeAuthModal()">Close</button>
+        </div>
+        <div id="authAlert"></div>
+        <div style="margin-bottom: 12px;">
+            <strong style="font-size: 12px; color: var(--muted);">Quick Demo Login:</strong>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;">
+                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('donor@foodbridge.demo', 'demo1234')">Donor</button>
+                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('ngo@foodbridge.demo', 'demo1234')">NGO</button>
+                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('volunteer@foodbridge.demo', 'demo1234')">Volunteer</button>
+                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('admin@foodbridge.demo', 'admin1234')">Admin</button>
+            </div>
+        </div>
+        <form id="authForm" onsubmit="submitAuthForm(event)">
+            <div id="registerFields" class="hidden">
+                <div class="form-group">
+                    <label>Full Name / Organization</label>
+                    <input type="text" id="authName" placeholder="e.g. Hope Kitchen">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Role</label>
+                        <select id="authRole">
+                            <option value="donor">Donor</option>
+                            <option value="ngo">NGO / Receiver</option>
+                            <option value="volunteer">Volunteer</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>City</label>
+                        <input type="text" id="authCity" value="Nagpur">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Address</label>
+                    <input type="text" id="authAddress" placeholder="Locality and street">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Email</label>
+                <input type="email" id="authEmail" required>
+            </div>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" id="authPassword" required minlength="6">
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
+                <button type="button" class="btn-secondary btn-sm" onclick="toggleAuthMode()" id="toggleAuthBtn">
+                    Need an account? Register
+                </button>
+                <button type="submit" id="authSubmitBtn">Sign In</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

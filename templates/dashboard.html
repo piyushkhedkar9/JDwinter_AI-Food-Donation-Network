@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard &amp; AI | FoodBridge</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+<header>
+    <nav>
+        <a href="/" class="brand">FoodBridge</a>
+        <div class="nav-links">
+            <a href="/">Home</a>
+            <a href="/donations">Donations</a>
+            <a href="/dashboard" class="active">Dashboard &amp; AI</a>
+        </div>
+        <div class="nav-auth">
+            <span id="navUserBadge" class="user-pill hidden"></span>
+            <button id="openAuthBtn" class="btn-outline btn-sm" onclick="openAuthModal()">Sign In / Register</button>
+            <button id="logoutBtn" class="btn-outline btn-sm hidden" onclick="logoutUser()">Logout</button>
+        </div>
+    </nav>
+</header>
+
+<div class="container">
+    <div class="demo-bar">
+        <strong>Switch Demo Role:</strong>
+        <button class="btn-secondary btn-sm" onclick="quickDemoLogin('donor@foodbridge.demo', 'demo1234')">Donor</button>
+        <button class="btn-secondary btn-sm" onclick="quickDemoLogin('ngo@foodbridge.demo', 'demo1234')">NGO (Asha)</button>
+        <button class="btn-secondary btn-sm" onclick="quickDemoLogin('volunteer@foodbridge.demo', 'demo1234')">Volunteer</button>
+        <button class="btn-secondary btn-sm" onclick="quickDemoLogin('admin@foodbridge.demo', 'admin1234')">Admin</button>
+        <button class="btn-sm" onclick="refreshDashboard()">Refresh All</button>
+    </div>
+
+    <div class="stats-grid" style="margin-bottom: 24px;">
+        <div class="card">
+            <div class="kpi-value" id="dashActive">-</div>
+            <div class="kpi-label">Active Donations</div>
+        </div>
+        <div class="card">
+            <div class="kpi-value" id="dashCompleted">-</div>
+            <div class="kpi-label">Completed Donations</div>
+        </div>
+        <div class="card">
+            <div class="kpi-value" id="dashPendingReq">-</div>
+            <div class="kpi-label">Pending Requests</div>
+        </div>
+        <div class="card">
+            <div class="kpi-value" id="dashWorkflowCount">-</div>
+            <div class="kpi-label">n8n Workflow Events</div>
+        </div>
+    </div>
+
+    <div class="two-col" style="margin-bottom: 24px;">
+        <!-- Smart NGO Matching Inspector -->
+        <div class="card">
+            <h3>Smart NGO Matching Engine</h3>
+            <p style="font-size: 13px; color: var(--muted); margin-bottom: 12px;">
+                Ranks verified NGOs (0–100) using distance, urgency, capacity, food needs, and verification.
+            </p>
+            <div class="toolbar">
+                <select id="matchDonationSelect" onchange="loadSmartMatches()"></select>
+                <button class="btn-sm" onclick="loadSmartMatches()">Run Match</button>
+            </div>
+            <div id="matchResults" class="list-stack"></div>
+        </div>
+
+        <!-- RAG Knowledge Copilot -->
+        <div class="card">
+            <h3>FoodBridge RAG Copilot</h3>
+            <p style="font-size: 13px; color: var(--muted); margin-bottom: 12px;">
+                Retrieves top matching chunks from the FoodBridge safety knowledge base &amp; live SQLite database.
+            </p>
+            <form onsubmit="submitRagQuery(event)" style="display: flex; gap: 8px; margin-bottom: 12px;">
+                <input type="text" id="ragInput" placeholder="e.g. How long can cooked biryani be stored?" style="flex: 1; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px;" required>
+                <button type="submit" class="btn-sm">Ask RAG</button>
+            </form>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;">
+                <button class="btn-secondary btn-sm" onclick="askSampleRag('How long can cooked meals be stored safely?')">Cooked meal shelf-life</button>
+                <button class="btn-secondary btn-sm" onclick="askSampleRag('How does NGO matching score work?')">Matching weights</button>
+                <button class="btn-secondary btn-sm" onclick="askSampleRag('Which verified NGOs are available in Nagpur?')">Verified NGOs</button>
+            </div>
+            <div id="ragOutput"></div>
+        </div>
+    </div>
+
+    <div class="two-col" style="margin-bottom: 24px;">
+        <!-- Requests & Donation Lifecycle Management -->
+        <div class="card">
+            <h3>Requests &amp; Pickup Lifecycle</h3>
+            <p style="font-size: 13px; color: var(--muted); margin-bottom: 12px;">
+                Donors can accept/reject requests (single-winner lock). Receivers/Volunteers update pickup status.
+            </p>
+            <div id="dashRequestAlert"></div>
+            <div id="myRequestsList" class="list-stack"></div>
+            <hr style="border: none; border-top: 1px solid var(--border); margin: 16px 0;">
+            <h4 style="margin-bottom: 8px; color: var(--primary-dark);">Active Pickup / Collection Status</h4>
+            <div id="collectionsList" class="list-stack"></div>
+        </div>
+
+        <!-- n8n Workflow Automation + Admin NGO Verification -->
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <h3>n8n Automation &amp; Admin Controls</h3>
+                <button class="btn-secondary btn-sm" onclick="triggerExpiryAutomation()">Run Expiry Check</button>
+            </div>
+            <p style="font-size: 13px; color: var(--muted); margin-bottom: 12px;">
+                Live audit of outbound webhooks &amp; inbound <code>/api/webhooks/n8n</code> automation runs.
+            </p>
+            <div id="n8nEventsList" class="list-stack" style="margin-bottom: 18px;"></div>
+
+            <h4 style="margin-bottom: 8px; color: var(--primary-dark);">NGO Directory &amp; Admin Verification</h4>
+            <div id="ngosAdminList" class="list-stack"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Auth Modal -->
+<div id="authModal" class="modal-backdrop hidden">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 id="authModalTitle">Sign In to FoodBridge</h3>
+            <button class="btn-secondary btn-sm" onclick="closeAuthModal()">Close</button>
+        </div>
+        <div id="authAlert"></div>
+        <div style="margin-bottom: 12px;">
+            <strong style="font-size: 12px; color: var(--muted);">Quick Demo Login:</strong>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;">
+                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('donor@foodbridge.demo', 'demo1234')">Donor</button>
+                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('ngo@foodbridge.demo', 'demo1234')">NGO</button>
+                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('volunteer@foodbridge.demo', 'demo1234')">Volunteer</button>
+                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('admin@foodbridge.demo', 'admin1234')">Admin</button>
+            </div>
+        </div>
+        <form id="authForm" onsubmit="submitAuthForm(event)">
+            <div id="registerFields" class="hidden">
+                <div class="form-group">
+                    <label>Full Name / Organization</label>
+                    <input type="text" id="authName" placeholder="e.g. Hope Kitchen">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Role</label>
+                        <select id="authRole">
+                            <option value="donor">Donor</option>
+                            <option value="ngo">NGO / Receiver</option>
+                            <option value="volunteer">Volunteer</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>City</label>
+                        <input type="text" id="authCity" value="Nagpur">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Address</label>
+                    <input type="text" id="authAddress" placeholder="Locality and street">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Email</label>
+                <input type="email" id="authEmail" required>
+            </div>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" id="authPassword" required minlength="6">
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
+                <button type="button" class="btn-secondary btn-sm" onclick="toggleAuthMode()" id="toggleAuthBtn">
+                    Need an account? Register
+                </button>
+                <button type="submit" id="authSubmitBtn">Sign In</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>

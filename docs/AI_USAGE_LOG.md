@@ -1,14 +1,9 @@
-# AI Usage Log
+# AI Usage Log — FoodBridge (Annexure A)
 
-Project: FoodBridge
-
-AI tools:
-1. ChatGPT - Architecture and development assistance.
-2. Google Gemini API - Planned food categorization.
-
-AI applications:
-- Food categorization
-- Donation classification
-- NGO matching assistance
-
-All AI-generated outputs are reviewed and tested.
+| Tool | Date / Task | Prompt / Goal | Output Produced | Changes & Validation Performed | Where Used | Reason for Accepting / Changing / Rejecting |
+|---|---|---|---|---|---|---|
+| Antigravity AI Assistant | 2026-12-02 / Frontend UI | Build responsive landing HTML/CSS/JS for FoodBridge | Initial `index.html`, `style.css`, and `app.js` | Fixed Jinja `url_for('static', ...)` paths when moving assets into `static/css/` and `static/js/`; verified HTTP 200 via Flask `test_client()` | `templates/index.html`, `static/css/style.css`, `static/js/app.js` | Accepted structure; changed static asset filenames and added responsive donation & dashboard pages |
+| Antigravity AI Assistant | 2026-12-03 / Project Restructuring & Flask App Factory | Fix nested directory layout, wire up SQLAlchemy models and blueprints | Updated `app/__init__.py`, `app/routes/web.py`, `app/routes/api.py`, `requirements.txt` | Resolved `greenlet` C++ build error on Python 3.9 using prebuilt `greenlet<3.2` wheel; verified `/` and `/api/health` return 200 | `app/__init__.py`, `app/routes/`, `run.py` | Accepted app factory pattern; changed `Flask(__name__)` to set `template_folder="../templates"` and `static_folder="../static"` |
+| Local TF-IDF RAG + Antigravity AI | 2026-12-04 / RAG Pipeline & Safety Copilot | Design a working RAG retriever without brittle C++ vector DB dependencies | `LocalTFIDFRetriever`, `KNOWLEDGE_CORPUS`, live DB chunk indexing, and `/api/ai/rag-query` | Tested cosine similarity scoring and source citation output via `test_rag_endpoints_and_n8n_webhook_security`; added mandatory donor confirmation disclaimer | `app/services/ai_service.py`, `templates/donations.html`, `templates/dashboard.html` | Rejected heavy native vector DB packages on Python 3.9; accepted pure-Python TF-IDF RAG + optional external LLM API hook |
+| Antigravity AI Assistant | 2026-12-04 / n8n Workflow & Webhook Integration | Integrate n8n event triggers and scheduled expiry sweeps | `automation_service.py`, `/api/webhooks/n8n`, `n8n/foodbridge_donation_workflow.json`, `docker-compose.yml` | Verified secret header enforcement (403 on wrong secret, 200 on valid secret) and `WorkflowEvent` logging in SQLite | `app/services/automation_service.py`, `n8n/`, `docker-compose.yml` | Accepted webhook + DB audit log design so automation works locally even when n8n container is offline |
+| Antigravity AI Assistant | 2026-12-04 / MCP Server & CI/CD | Build an MCP stdio server and GitHub Actions + Docker pipeline | `mcp_server.py`, `Dockerfile`, `.github/workflows/ci.yml`, `tests/test_app.py` | Rejected `mcp` PyPI SDK (requires Python >=3.10); wrote Python 3.9 compatible JSON-RPC 2.0 stdio server and verified via `test_mcp_server_protocol` | `mcp_server.py`, `Dockerfile`, `.github/workflows/ci.yml` | Changed SDK choice to stdlib JSON-RPC 2.0 for Python 3.9 compatibility; verified all unit & integration tests pass |

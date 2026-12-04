@@ -1,0 +1,127 @@
+{
+  "name": "FoodBridge Surplus Food Rescue & Expiry Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "foodbridge-events",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "FoodBridge Event Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.event}}",
+              "operation": "equals",
+              "value2": "donation.created"
+            }
+          ]
+        }
+      },
+      "id": "check-event-type",
+      "name": "Is Donation Created?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{'http://foodbridge-web:5000/api/matches/' + $json.data.id}}",
+        "options": {}
+      },
+      "id": "fetch-smart-matches",
+      "name": "Fetch Smart NGO Matches",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [740, 220]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "expiry-cron",
+      "name": "Every 15m Expiry Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 520]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://foodbridge-web:5000/api/webhooks/n8n",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-FoodBridge-Secret",
+              "value": "foodbridge-n8n-secret"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"action\": \"expire_overdue_donations\", \"data\": {\"source\": \"n8n-scheduler\"}}"
+      },
+      "id": "callback-expire-donations",
+      "name": "Expire Overdue Donations in FoodBridge",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [520, 520]
+    }
+  ],
+  "connections": {
+    "FoodBridge Event Webhook": {
+      "main": [
+        [
+          {
+            "node": "Is Donation Created?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Donation Created?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Smart NGO Matches",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Every 15m Expiry Check": {
+      "main": [
+        [
+          {
+            "node": "Expire Overdue Donations in FoodBridge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
