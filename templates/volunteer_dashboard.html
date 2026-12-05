@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Volunteer Dashboard | FoodBridge{% endblock %}
+
+{% block content %}
+<div class="dashboard-shell">
+    <aside class="sidebar">
+        <div class="sidebar-heading">Volunteer Dispatch</div>
+        <button class="sidebar-link active" onclick="fbSwitchTab('volTasks', this)"><i data-lucide="truck" width="16"></i> Pickup Assignments</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('volMapSec', this)"><i data-lucide="navigation" width="16"></i> Route Map</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('volProfile', this)"><i data-lucide="user-check" width="16"></i> Availability &amp; Profile</button>
+    </aside>
+
+    <main class="main-workspace">
+        <div id="volAuthGate" class="alert alert-warning d-none">
+            Please <a href="/login">sign in as a Volunteer</a> to view and verify pickup assignments.
+        </div>
+
+        <section id="volTasks" class="dash-section">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h1 class="h4 fw-bold mb-0">Volunteer Pickup &amp; Delivery Assignments</h1>
+                <button class="btn btn-sm btn-fb" onclick="loadVolunteerDashboard()">Refresh</button>
+            </div>
+            <div class="row g-3 mb-4">
+                <div class="col-md-4"><div class="kpi-card"><div class="kpi-title">Total Assignments</div><div class="kpi-number" id="vKpiTotal">0</div></div></div>
+                <div class="col-md-4"><div class="kpi-card"><div class="kpi-title">Active Pickups</div><div class="kpi-number" id="vKpiActive">0</div></div></div>
+                <div class="col-md-4"><div class="kpi-card"><div class="kpi-title">Delivered</div><div class="kpi-number" id="vKpiDone">0</div></div></div>
+            </div>
+            <div id="volAlert"></div>
+            <div class="saas-card p-3 table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr><th>Donation</th><th>Pickup Location</th><th>Delivery NGO</th><th>Code</th><th>Status</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody id="volTable"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="volMapSec" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">Pickup &amp; Delivery Map</h2>
+            <div class="saas-card p-3">
+                <div id="volMap" class="map-box" style="height: 400px;"></div>
+            </div>
+        </section>
+
+        <section id="volProfile" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">Volunteer Availability &amp; Security</h2>
+            <div id="volProfAlert"></div>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <form class="saas-card p-3" onsubmit="saveVolProfile(event)">
+                        <div class="mb-2"><label class="form-label small">Availability</label>
+                            <select id="vpAvail" class="form-select form-select-sm">
+                                <option>Available</option><option>Busy</option><option>Offline</option>
+                            </select>
+                        </div>
+                        <div class="mb-2"><label class="form-label small">Vehicle Type</label><input id="vpVeh" class="form-control form-control-sm"></div>
+                        <div class="mb-3"><label class="form-label small">Service Area</label><input id="vpArea" class="form-control form-control-sm"></div>
+                        <button class="btn btn-sm btn-fb" type="submit">Save Availability</button>
+                    </form>
+                </div>
+                <div class="col-md-6">
+                    <div class="saas-card p-3">
+                        <h3 class="h6 fw-bold mb-3">Change Password</h3>
+                        <div id="volPwAlert"></div>
+                        <div class="mb-2"><label class="form-label small">Current Password</label><input type="password" id="vCurPw" class="form-control form-control-sm"></div>
+                        <div class="mb-3"><label class="form-label small">New Password</label><input type="password" id="vNewPw" class="form-control form-control-sm"></div>
+                        <button class="btn btn-sm btn-outline-fb" onclick="fbChangePassword('vCurPw','vNewPw','volPwAlert')">Update Password</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/volunteer.js') }}"></script>
+{% endblock %}

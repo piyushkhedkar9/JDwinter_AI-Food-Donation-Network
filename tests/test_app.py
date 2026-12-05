@@ -1,260 +1,234 @@
 import json
 import os
 import tempfile
-import unittest
+import pytest
 
 from app import create_app, db
 from app.models import Organization, User
 from mcp_server import handle_request as mcp_handle_request
 
 
-class FoodBridgeTestCase(unittest.TestCase):
-    def setUp(self) -> None:
-        self.db_fd, self.db_path = tempfile.mkstemp(suffix=".db")
-        self.app = create_app(
-            {
-                "TESTING": True,
-                "SQLALCHEMY_DATABASE_URI": f"sqlite:///{self.db_path}",
-                "SECRET_KEY": "test-secret",
-                "N8N_WEBHOOK_URL": "",
-                "N8N_WEBHOOK_SECRET": "test-n8n-secret",
-            }
-        )
-        self.client = self.app.test_client()
+@pytest.fixture
+def client():
+    db_fd, db_path = tempfile.mkstemp(suffix=".db")
+    vec_fd, vec_path = tempfile.mkstemp(suffix=".json")
+    os.close(vec_fd)
+    app = create_app(
+        {
+            "TESTING": True,
+            "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_path}",
+            "SECRET_KEY": "pytest-secret-key",
+            "VECTOR_DB_PATH": vec_path,
+            "N8N_WEBHOOK_URL": "",
+            "N8N_WEBHOOK_SECRET": "pytest-n8n-secret",
+        }
+    )
+    with app.test_client() as test_client:
+        yield test_client, app
 
-    def tearDown(self) -> None:
-        with self.app.app_context():
-            db.session.remove()
-            db.drop_all()
-            db.engine.dispose()
-        os.close(self.db_fd)
-        if os.path.exists(self.db_path):
-            os.unlink(self.db_path)
+    with app.app_context():
+        db.session.remove()
+        db.drop_all()
+        db.engine.dispose()
+    os.close(db_fd)
+    for path in (db_path, vec_path):
+        if os.path.exists(path):
+            os.unlink(path)
 
-    def _register_and_token(self, email: str, role: str, name: str = "Test User") -> str:
-        resp = self.client.post(
-            "/api/auth/register",
-            json={
-                "full_name": name,
-                "email": email,
-                "password": "password123",
-                "role": role,
-                "address": "Dharampeth, Nagpur",
-                "city": "Nagpur",
-                "organization_name": name,
-                "food_needs": "Cooked Meals, Bakery",
-                "capacity_servings": 60,
-            },
-        )
-        self.assertEqual(resp.status_code, 201, resp.get_json())
-        return resp.get_json()["data"]["token"]
 
-    def _create_admin_token(self) -> str:
-        with self.app.app_context():
-            admin = User(
-                full_name="Admin User",
-                email="admin@test.local",
-                role="admin",
-                city="Nagpur",
-            )
-            admin.set_password("admin123")
-            db.session.add(admin)
-            db.session.commit()
-        resp = self.client.post(
-            "/api/auth/login",
-            json={"email": "admin@test.local", "password": "admin123"},
-        )
-        self.assertEqual(resp.status_code, 200)
-        return resp.get_json()["data"]["token"]
+def _register(client, email, role, name="Test User", lat=21.1425, lng=79.0607):
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": name,
+            "email": email,
+            "password": "Password123",
+            "role": role,
+            "phone": "+91-9800000010",
+            "address": "Dharampeth, Nagpur",
+            "city": "Nagpur",
+            "latitude": lat,
+            "longitude": lng,
+            "organization_name": name,
+            "food_needs": "Cooked Meals, Bakery",
+            "capacity_servings": 80,
+        },
+    )
+    assert resp.status_code == 201, resp.get_json()
+    return resp.get_json()["data"]["token"]
 
-    def test_health_and_web_pages(self) -> None:
-        self.assertEqual(self.client.get("/").status_code, 200)
-        self.assertEqual(self.client.get("/donations").status_code, 200)
-        self.assertEqual(self.client.get("/dashboard").status_code, 200)
 
-        health = self.client.get("/api/health")
-        self.assertEqual(health.status_code, 200)
-        self.assertEqual(health.get_json()["status"], "Running Successfully")
+def _make_admin(client, app):
+    with app.app_context():
+        admin = User(full_name="Admin", email="admin@test.local", role="admin")
+        admin.set_password("Admin1234")
+        db.session.add(admin)
+        db.session.commit()
+    r = client.post("/api/v1/auth/login", json={"email": "admin@test.local", "password": "Admin1234"})
+    assert r.status_code == 200
+    return r.get_json()["data"]["token"]
 
-    def test_duplicate_email_and_bad_login_rejected(self) -> None:
-        self._register_and_token("dup@test.local", "donor")
-        dup = self.client.post(
-            "/api/auth/register",
-            json={"full_name": "X", "email": "dup@test.local", "password": "password123", "role": "donor"},
-        )
-        self.assertEqual(dup.status_code, 409)
 
-        bad_login = self.client.post(
-            "/api/auth/login",
-            json={"email": "dup@test.local", "password": "wrongpassword"},
-        )
-        self.assertEqual(bad_login.status_code, 401)
+def test_public_pages_and_health(client):
+    c, _ = client
+    for route in ("/", "/login", "/register", "/donations", "/dashboard/donor", "/dashboard/ngo", "/dashboard/volunteer", "/dashboard/admin"):
+        assert c.get(route).status_code == 200
+    h = c.get("/api/v1/health")
+    assert h.status_code == 200
+    assert h.get_json()["status"] == "Running Successfully"
 
-    def test_end_to_end_donation_request_single_winner_and_lifecycle(self) -> None:
-        donor_tok = self._register_and_token("donor1@test.local", "donor", "Cafe Donor")
-        ngo1_tok = self._register_and_token("ngo1@test.local", "ngo", "Asha NGO")
-        ngo2_tok = self._register_and_token("ngo2@test.local", "ngo", "Seva NGO")
-        admin_tok = self._create_admin_token()
 
-        # Unverified NGO cannot request
-        orgs = self.client.get("/api/ngos").get_json()["data"]
-        for org in orgs:
-            v = self.client.patch(
-                f"/api/admin/ngos/{org['id']}/verify",
-                headers={"Authorization": f"Bearer {admin_tok}"},
-                json={"verification_status": "verified"},
-            )
-            self.assertEqual(v.status_code, 200)
+def test_password_strength_duplicate_email_and_auth(client):
+    c, _ = client
+    weak = c.post(
+        "/api/v1/auth/register",
+        json={"full_name": "Weak", "email": "weak@test.local", "password": "short", "role": "donor"},
+    )
+    assert weak.status_code == 400
 
-        # Invalid donation (zero quantity) rejected
-        bad_don = self.client.post(
-            "/api/donations",
+    tok = _register(c, "donor1@test.local", "donor")
+    dup = c.post(
+        "/api/v1/auth/register",
+        json={"full_name": "Dup", "email": "donor1@test.local", "password": "Password123", "role": "donor"},
+    )
+    assert dup.status_code == 409
+
+    bad = c.post("/api/v1/auth/login", json={"email": "donor1@test.local", "password": "WrongPassword1"})
+    assert bad.status_code == 401
+
+    chg = c.patch(
+        "/api/v1/auth/password",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"current_password": "Password123", "new_password": "NewPassword123"},
+    )
+    assert chg.status_code == 200
+
+
+def test_full_donation_workflow_geolocation_and_rbac(client):
+    c, app = client
+    donor_tok = _register(c, "donor@test.local", "donor", "Cafe Green", 21.1425, 79.0607)
+    ngo1_tok = _register(c, "ngo1@test.local", "ngo", "Asha NGO", 21.1458, 79.0882)
+    ngo2_tok = _register(c, "ngo2@test.local", "ngo", "Seva NGO", 21.1539, 79.0715)
+    vol_tok = _register(c, "vol@test.local", "volunteer", "Rohan Volunteer")
+    admin_tok = _make_admin(c, app)
+
+    # Verify both NGOs as admin (non-admin rejected)
+    orgs = c.get("/api/v1/ngos").get_json()["data"]
+    for org in orgs:
+        forbid = c.patch(
+            f"/api/v1/admin/ngos/{org['id']}/verify",
             headers={"Authorization": f"Bearer {donor_tok}"},
-            json={"title": "Biryani", "quantity": 0, "expiry_hours": 3, "address": "Dharampeth"},
+            json={"verification_status": "verified"},
         )
-        self.assertEqual(bad_don.status_code, 400)
-
-        # Donor publishes valid donation
-        don_resp = self.client.post(
-            "/api/donations",
-            headers={"Authorization": f"Bearer {donor_tok}"},
-            json={
-                "title": "Veg Biryani Packets",
-                "description": "Event surplus meals",
-                "category": "Cooked Meals",
-                "quantity": 40,
-                "unit": "packets",
-                "expiry_hours": 3,
-                "address": "Dharampeth, Nagpur",
-                "city": "Nagpur",
-            },
+        assert forbid.status_code == 403
+        ok = c.patch(
+            f"/api/v1/admin/ngos/{org['id']}/verify",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"verification_status": "verified"},
         )
-        self.assertEqual(don_resp.status_code, 201)
-        donation_id = don_resp.get_json()["data"]["id"]
+        assert ok.status_code == 200
 
-        # Smart matching ranks verified NGOs
-        matches_resp = self.client.get(f"/api/matches/{donation_id}")
-        self.assertEqual(matches_resp.status_code, 200)
-        matches = matches_resp.get_json()["data"]["matches"]
-        self.assertEqual(len(matches), 2)
-        self.assertGreater(matches[0]["score"], 0)
+    # Invalid donation rejected
+    bad_don = c.post(
+        "/api/v1/donations",
+        headers={"Authorization": f"Bearer {donor_tok}"},
+        json={"title": "Biryani", "quantity": 0, "address": "Nagpur"},
+    )
+    assert bad_don.status_code == 400
 
-        # Two NGOs request the same donation
-        r1 = self.client.post(
-            f"/api/donations/{donation_id}/requests",
-            headers={"Authorization": f"Bearer {ngo1_tok}"},
-            json={"requested_quantity": 40},
-        )
-        r2 = self.client.post(
-            f"/api/donations/{donation_id}/requests",
-            headers={"Authorization": f"Bearer {ngo2_tok}"},
-            json={"requested_quantity": 30},
-        )
-        self.assertEqual(r1.status_code, 201)
-        self.assertEqual(r2.status_code, 201)
-        req1_id = r1.get_json()["data"]["id"]
-        req2_id = r2.get_json()["data"]["id"]
+    # Valid donation created
+    don = c.post(
+        "/api/v1/donations",
+        headers={"Authorization": f"Bearer {donor_tok}"},
+        json={
+            "title": "Fresh Veg Biryani",
+            "category": "Cooked Meals",
+            "quantity": 40,
+            "servings": 40,
+            "expiry_hours": 3,
+            "address": "Dharampeth, Nagpur",
+            "city": "Nagpur",
+            "latitude": 21.1425,
+            "longitude": 79.0607,
+        },
+    )
+    assert don.status_code == 201
+    did = don.get_json()["data"]["id"]
 
-        # Donor accepts first request -> second request auto-rejected (no double acceptance)
-        acc = self.client.patch(
-            f"/api/requests/{req1_id}",
-            headers={"Authorization": f"Bearer {donor_tok}"},
-            json={"action": "accept"},
-        )
-        self.assertEqual(acc.status_code, 200)
-        self.assertEqual(acc.get_json()["data"]["status"], "Accepted")
+    # Geolocation & AI Matching Agent
+    near = c.get("/api/v1/donations?lat=21.1458&lng=79.0882&max_km=10").get_json()["data"]
+    assert len(near) == 1
+    assert near[0]["distance_km"] is not None
 
-        second_acc = self.client.patch(
-            f"/api/requests/{req2_id}",
-            headers={"Authorization": f"Bearer {donor_tok}"},
-            json={"action": "accept"},
-        )
-        self.assertEqual(second_acc.status_code, 400)
+    matches = c.get(f"/api/v1/matches/{did}").get_json()["data"]["matches"]
+    assert len(matches) == 2
+    assert matches[0]["score"] > 0
 
-        # Invalid jump directly to Completed fails
-        bad_jump = self.client.patch(
-            f"/api/donations/{donation_id}/status",
-            headers={"Authorization": f"Bearer {ngo1_tok}"},
-            json={"status": "Completed"},
-        )
-        self.assertEqual(bad_jump.status_code, 400)
+    # Competing NGO requests -> single-winner transaction lock
+    r1 = c.post(f"/api/v1/donations/{did}/requests", headers={"Authorization": f"Bearer {ngo1_tok}"}, json={"requested_quantity": 40})
+    r2 = c.post(f"/api/v1/donations/{did}/requests", headers={"Authorization": f"Bearer {ngo2_tok}"}, json={"requested_quantity": 30})
+    assert r1.status_code == 201 and r2.status_code == 201
+    req1_id = r1.get_json()["data"]["id"]
+    req2_id = r2.get_json()["data"]["id"]
 
-        # Valid lifecycle progression
-        pickup_code = self.client.get(
-            f"/api/donations/{donation_id}",
-            headers={"Authorization": f"Bearer {donor_tok}"},
-        ).get_json()["data"]["pickup_code"]
+    acc = c.patch(f"/api/v1/requests/{req1_id}", headers={"Authorization": f"Bearer {donor_tok}"}, json={"action": "accept"})
+    assert acc.status_code == 200
+    assert c.patch(f"/api/v1/requests/{req2_id}", headers={"Authorization": f"Bearer {donor_tok}"}, json={"action": "accept"}).status_code == 400
 
-        s1 = self.client.patch(
-            f"/api/donations/{donation_id}/status",
-            headers={"Authorization": f"Bearer {ngo1_tok}"},
-            json={"status": "Collected", "pickup_code": pickup_code},
-        )
-        self.assertEqual(s1.status_code, 200)
-        s2 = self.client.patch(
-            f"/api/donations/{donation_id}/status",
-            headers={"Authorization": f"Bearer {ngo1_tok}"},
-            json={"status": "Completed"},
-        )
-        self.assertEqual(s2.status_code, 200)
+    # Volunteer pickup & delivery -> creates DistributionRecord
+    pickups = c.get("/api/v1/pickups", headers={"Authorization": f"Bearer {vol_tok}"}).get_json()["data"]
+    assert len(pickups) == 1
+    code = pickups[0]["pickup_code"]
 
-    def test_rag_endpoints_and_n8n_webhook_security(self) -> None:
-        # AI RAG category suggestion
-        sug = self.client.post(
-            "/api/ai/suggest-category",
-            json={"title": "Hot Veg Biryani and Dal", "description": "Fresh lunch packets"},
-        )
-        self.assertEqual(sug.status_code, 200)
-        data = sug.get_json()["data"]
-        self.assertEqual(data["suggested_category"], "Cooked Meals")
-        self.assertTrue(data["requires_human_confirmation"])
-        self.assertGreater(len(data["rag_sources"]), 0)
-
-        # RAG Q&A assistant
-        rag = self.client.post(
-            "/api/ai/rag-query",
-            json={"question": "How long can cooked meals be stored safely?"},
-        )
-        self.assertEqual(rag.status_code, 200)
-        self.assertGreater(len(rag.get_json()["data"]["sources"]), 0)
-
-        # n8n webhook rejects wrong secret, accepts valid secret
-        unauth_wh = self.client.post(
-            "/api/webhooks/n8n",
-            headers={"X-FoodBridge-Secret": "wrong"},
-            json={"action": "expire_overdue_donations"},
-        )
-        self.assertEqual(unauth_wh.status_code, 403)
-
-        auth_wh = self.client.post(
-            "/api/webhooks/n8n",
-            headers={"X-FoodBridge-Secret": "test-n8n-secret"},
-            json={"action": "expire_overdue_donations", "data": {"source": "pytest"}},
-        )
-        self.assertEqual(auth_wh.status_code, 200)
-
-    def test_mcp_server_protocol(self) -> None:
-        init_res = mcp_handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
-        self.assertEqual(init_res["result"]["serverInfo"]["name"], "foodbridge-mcp")
-
-        tools_res = mcp_handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        tool_names = [t["name"] for t in tools_res["result"]["tools"]]
-        self.assertIn("rag_food_safety_query", tool_names)
-
-        call_res = mcp_handle_request(
-            {
-                "jsonrpc": "2.0",
-                "id": 3,
-                "method": "tools/call",
-                "params": {
-                    "name": "suggest_food_category",
-                    "arguments": {"title": "Fresh Bakery Bread"},
-                },
-            }
-        )
-        parsed = json.loads(call_res["result"]["content"][0]["text"])
-        self.assertEqual(parsed["suggested_category"], "Bakery")
+    assert c.patch(f"/api/v1/donations/{did}/status", headers={"Authorization": f"Bearer {vol_tok}"}, json={"status": "Collected", "pickup_code": code}).status_code == 200
+    assert c.patch(f"/api/v1/donations/{did}/status", headers={"Authorization": f"Bearer {vol_tok}"}, json={"status": "Completed", "beneficiaries_served": 40}).status_code == 200
+    dists = c.get("/api/v1/distributions", headers={"Authorization": f"Bearer {ngo1_tok}"}).get_json()["data"]
+    assert len(dists) == 1
+    assert dists[0]["beneficiaries_served"] == 40
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_rag_openclaw_mcp_n8n_and_ai_usage_logs(client):
+    c, app = client
+    donor_tok = _register(c, "d2@test.local", "donor")
+    admin_tok = _make_admin(c, app)
+
+    # AI Category suggestion + RAG query
+    sug = c.post("/api/v1/ai/suggest-category", json={"title": "Hot Dal Rice Packets"})
+    assert sug.status_code == 200
+    assert sug.get_json()["data"]["suggested_category"] == "Cooked Meals"
+
+    rag = c.post("/api/v1/ai/rag-query", json={"question": "How long can cooked meals be stored?"})
+    assert rag.status_code == 200
+    assert len(rag.get_json()["data"]["sources"]) > 0
+
+    # OpenClaw RBAC check: donor cannot access admin summary, admin can
+    oc_donor = c.post("/api/v1/ai/openclaw", headers={"Authorization": f"Bearer {donor_tok}"}, json={"question": "Show admin summary stats"})
+    assert oc_donor.status_code == 200
+    assert "not authorized" in oc_donor.get_json()["data"]["answer"].lower()
+
+    oc_admin = c.post("/api/v1/ai/openclaw", headers={"Authorization": f"Bearer {admin_tok}"}, json={"question": "Show admin summary stats"})
+    assert oc_admin.status_code == 200
+    assert "admin_platform_summary" in oc_admin.get_json()["data"]["executed_tools"]
+
+    # n8n webhook secret enforcement
+    assert c.post("/api/v1/webhooks/n8n", headers={"X-FoodBridge-Secret": "bad"}, json={"action": "expire_overdue_donations"}).status_code == 403
+    assert c.post("/api/v1/webhooks/n8n", headers={"X-FoodBridge-Secret": "pytest-n8n-secret"}, json={"action": "expire_overdue_donations"}).status_code == 200
+
+    # MCP server tools & authorization
+    tools = mcp_handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, app_override=app)
+    assert len(tools["result"]["tools"]) == 6
+    denied_stats = mcp_handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "get_platform_statistics", "arguments": {"role": "guest"}}}, app_override=app)
+    assert "Authorization denied" in denied_stats["result"]["content"][0]["text"]
+    rag_tool = mcp_handle_request({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "search_food_guidelines", "arguments": {"question": "cooked meals"}}}, app_override=app)
+    assert "sources" in json.loads(rag_tool["result"]["content"][0]["text"])
+
+    # AI Usage Log creation & CSV export
+    log_resp = c.post(
+        "/api/v1/ai/usage-logs",
+        headers={"Authorization": f"Bearer {admin_tok}"},
+        json={"tool_name": "Pytest", "task_performed": "Automated verification", "prompt_used": "Run full suite", "ai_output": "All assertions passed"},
+    )
+    assert log_resp.status_code == 201
+    csv_resp = c.get("/api/v1/ai/usage-logs?format=csv")
+    assert csv_resp.status_code == 200
+    assert "text/csv" in csv_resp.content_type

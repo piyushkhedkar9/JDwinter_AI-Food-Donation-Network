@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}NGO Dashboard | FoodBridge{% endblock %}
+
+{% block content %}
+<div class="dashboard-shell">
+    <aside class="sidebar">
+        <div class="sidebar-heading">NGO / Receiver</div>
+        <button class="sidebar-link active" onclick="fbSwitchTab('ngoExplore', this)"><i data-lucide="map-pin" width="16"></i> Explore &amp; Map</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('ngoRequests', this)"><i data-lucide="send" width="16"></i> My Requests &amp; Pickups</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('ngoBeneficiaries', this)"><i data-lucide="users" width="16"></i> Beneficiaries &amp; Distribution</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('ngoRag', this)"><i data-lucide="book-open" width="16"></i> Food Safety RAG</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('ngoProfile', this)"><i data-lucide="building" width="16"></i> Capacity &amp; Profile</button>
+    </aside>
+
+    <main class="main-workspace">
+        <div id="ngoAuthGate" class="alert alert-warning d-none">
+            Please <a href="/login">sign in as a Verified NGO</a> to request food and manage distributions.
+        </div>
+        <div id="ngoVerBanner" class="alert alert-info d-none"></div>
+
+        <!-- Explore & Map -->
+        <section id="ngoExplore" class="dash-section">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h1 class="h4 fw-bold mb-0">Explore Surplus Food &amp; Nearby Map</h1>
+                <button class="btn btn-sm btn-fb" onclick="loadNgoDashboard()">Refresh</button>
+            </div>
+            <div class="row g-3 mb-3">
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Available Batches</div><div class="kpi-number" id="nKpiAvail">0</div></div></div>
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">My Requests</div><div class="kpi-number" id="nKpiReqs">0</div></div></div>
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Beneficiaries Served</div><div class="kpi-number" id="nKpiServed">0</div></div></div>
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Daily Capacity</div><div class="kpi-number" id="nKpiCap">0</div></div></div>
+            </div>
+            <div class="row g-3">
+                <div class="col-lg-5">
+                    <div class="saas-card p-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="small fw-semibold text-secondary">NEARBY DONATIONS MAP</span>
+                            <button class="btn btn-sm btn-outline-fb" onclick="ngoFilterNearMe()">Distance From Me</button>
+                        </div>
+                        <div id="ngoMap" class="map-box"></div>
+                    </div>
+                </div>
+                <div class="col-lg-7">
+                    <div class="saas-card p-3">
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-5"><input id="nSearch" class="form-control form-control-sm" placeholder="Search food..." oninput="loadNgoDonations()"></div>
+                            <div class="col-md-4">
+                                <select id="nCat" class="form-select form-select-sm" onchange="loadNgoDonations()">
+                                    <option value="">All Categories</option>
+                                    <option>Cooked Meals</option><option>Bakery</option><option>Fruits</option><option>Vegetables</option><option>Dairy &amp; Beverages</option><option>Packaged Food</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <input id="nMaxKm" type="number" class="form-control form-control-sm" placeholder="Max km" onchange="loadNgoDonations()">
+                            </div>
+                        </div>
+                        <div id="ngoActionAlert"></div>
+                        <div id="ngoDonationsList" class="d-flex flex-column gap-2"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- My Requests & Accepted Pickups -->
+        <section id="ngoRequests" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">My Requests &amp; Approved Collections</h2>
+            <div id="ngoReqAlert"></div>
+            <div class="saas-card p-3 table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr><th>Donation</th><th>Qty</th><th>Request Status</th><th>Donation Status</th><th>Pickup Details</th><th>Action</th></tr>
+                    </thead>
+                    <tbody id="ngoReqTable"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Beneficiaries & Distribution -->
+        <section id="ngoBeneficiaries" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">Beneficiary Groups &amp; Distribution Records</h2>
+            <div class="row g-3">
+                <div class="col-md-5">
+                    <form class="saas-card p-3" onsubmit="addBeneficiaryGroup(event)">
+                        <h3 class="h6 fw-bold mb-3">Register Beneficiary Group</h3>
+                        <div id="benAlert"></div>
+                        <div class="mb-2"><label class="form-label small">Group Name *</label><input id="bName" class="form-control form-control-sm" required></div>
+                        <div class="mb-2"><label class="form-label small">Location *</label><input id="bLoc" class="form-control form-control-sm" required></div>
+                        <div class="mb-2"><label class="form-label small">People Count *</label><input id="bCount" type="number" class="form-control form-control-sm" value="30" min="1" required></div>
+                        <div class="mb-3"><label class="form-label small">Dietary Notes</label><input id="bNotes" class="form-control form-control-sm" value="Vegetarian"></div>
+                        <button class="btn btn-sm btn-fb" type="submit">Add Beneficiary Group</button>
+                    </form>
+                </div>
+                <div class="col-md-7">
+                    <div class="saas-card p-3 mb-3">
+                        <h3 class="h6 fw-bold mb-2">Beneficiary Groups</h3>
+                        <div id="benList"></div>
+                    </div>
+                    <div class="saas-card p-3">
+                        <h3 class="h6 fw-bold mb-2">Distribution History</h3>
+                        <div id="distList"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Food Safety RAG -->
+        <section id="ngoRag" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">Food Safety &amp; Operations RAG Assistant</h2>
+            <div class="saas-card p-3">
+                <form class="d-flex gap-2 mb-3" onsubmit="askNgoRag(event)">
+                    <input id="ngoRagQ" class="form-control" placeholder="Ask about safe food storage, shelf-life, or NGO handover rules..." required>
+                    <button class="btn btn-fb" type="submit">Search Guidelines</button>
+                </form>
+                <div id="ngoRagOut"></div>
+            </div>
+        </section>
+
+        <!-- Capacity & Profile -->
+        <section id="ngoProfile" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">NGO Requirements, Capacity &amp; Security</h2>
+            <div id="ngoProfAlert"></div>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <form class="saas-card p-3" onsubmit="saveNgoProfile(event)">
+                        <div class="mb-2"><label class="form-label small">Organization Name</label><input id="npOrg" class="form-control form-control-sm"></div>
+                        <div class="mb-2"><label class="form-label small">Food Needs</label><input id="npNeeds" class="form-control form-control-sm"></div>
+                        <div class="mb-2"><label class="form-label small">Daily Capacity (Servings)</label><input id="npCap" type="number" class="form-control form-control-sm" min="1"></div>
+                        <div class="mb-2"><label class="form-label small">Address</label><input id="npAddr" class="form-control form-control-sm"></div>
+                        <div class="mb-3"><label class="form-label small">City</label><input id="npCity" class="form-control form-control-sm"></div>
+                        <button class="btn btn-sm btn-fb" type="submit">Update NGO Profile</button>
+                    </form>
+                </div>
+                <div class="col-md-6">
+                    <div class="saas-card p-3">
+                        <h3 class="h6 fw-bold mb-3">Change Password</h3>
+                        <div id="ngoPwAlert"></div>
+                        <div class="mb-2"><label class="form-label small">Current Password</label><input type="password" id="nCurPw" class="form-control form-control-sm"></div>
+                        <div class="mb-3"><label class="form-label small">New Password</label><input type="password" id="nNewPw" class="form-control form-control-sm"></div>
+                        <button class="btn btn-sm btn-outline-fb" onclick="fbChangePassword('nCurPw','nNewPw','ngoPwAlert')">Update Password</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/ngo.js') }}"></script>
+{% endblock %}

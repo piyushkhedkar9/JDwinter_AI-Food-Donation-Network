@@ -1,0 +1,8 @@
+# FoodBridge AI Architecture
+
+1. **Vector Database (`app/services/vector_db_service.py`)**: Chunks food safety guidelines, NGO rules, documentation, and live DB snapshots (`split_into_chunks`), embeds terms via TF-IDF vectors, persists to `instance/vector_store.json`, and supports cosine similarity search with category/document-type metadata filters.
+2. **RAG Pipeline (`app/services/rag_service.py`)**: Retrieves top-k relevant chunks, sends context to `llm_service.generate_grounded_rag_answer` (supporting optional external LLM API via `LLM_API_KEY`), returns cited source chunks, and records queries in `AIInteractionHistory`.
+3. **Controlled AI Matching Agent (`app/services/matching_agent.py`)**: Combines Haversine geolocation distance (30 pts), urgency (25 pts), capacity fit (20 pts), category alignment (15 pts), and NGO verification (10 pts). Strictly read-only — never auto-accepts donations.
+4. **OpenClaw Orchestration (`app/services/openclaw_service.py`)**: Enforces `ROLE_TOOL_PERMISSIONS` per user role so guests/donors cannot invoke admin summary tools.
+5. **MCP Server (`mcp_server.py`)**: Implements JSON-RPC 2.0 stdio protocol exposing 6 read-only tools (`get_available_donations`, `get_nearby_ngos`, `get_donation_details`, `get_donation_requests`, `get_platform_statistics`, `search_food_guidelines`) with role checks.
+6. **n8n Automation (`app/services/automation_service.py`, `n8n/foodbridge_donation_workflow.json`)**: Emits lifecycle webhooks (`donation.created`, `donation.nearby_ngos`, `donation.requested`, `request.decided`, `pickup.reminder`, `delivery.completed`, `donation.expiry_sweep`) and authenticates inbound webhooks via `X-FoodBridge-Secret`.

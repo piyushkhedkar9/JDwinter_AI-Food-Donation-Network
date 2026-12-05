@@ -1,0 +1,125 @@
+let fbCurrentUser = null;
+
+async function fbApi(url, options = {}) {
+    const isFormData = options.body instanceof FormData;
+    const headers = Object.assign({}, options.headers || {});
+    if (!isFormData && !headers["Content-Type"]) {
+        headers["Content-Type"] = "application/json";
+    }
+    const token = localStorage.getItem("foodbridge_token");
+    if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+    }
+    const resp = await fetch(url, Object.assign({}, options, { headers, credentials: "same-origin" }));
+    const body = await resp.json().catch(() => ({ success: false, message: "Invalid server response" }));
+    return { ok: resp.ok, status: resp.status, body };
+}
+
+function fbEsc(str) {
+    return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+function fbAlert(targetId, message, isSuccess = true) {
+    const el = document.getElementById(targetId);
+    if (!el) return;
+    el.innerHTML = `<div class="alert ${isSuccess ? "alert-success" : "alert-danger"} py-2 small mb-3">${fbEsc(message)}</div>`;
+}
+
+function fbStatusBadge(status) {
+    const slug = String(status || "available").toLowerCase().replace(/\s+/g, "-");
+    return `<span class="status-badge status-${fbEsc(slug)}">${fbEsc(status)}</span>`;
+}
+
+async function fbLoadUser() {
+    const res = await fbApi("/api/v1/auth/me");
+    const badge = document.getElementById("navUserBadge");
+    const loginBtn = document.getElementById("navLoginBtn");
+    const regBtn = document.getElementById("navRegisterBtn");
+    const logoutBtn = document.getElementById("navLogoutBtn");
+
+    if (res.ok && res.body.success) {
+        fbCurrentUser = res.body.data;
+        if (badge) {
+            badge.textContent = `${fbCurrentUser.full_name} (${fbCurrentUser.role.toUpperCase()})`;
+            badge.classList.remove("d-none");
+        }
+        loginBtn?.classList.add("d-none");
+        regBtn?.classList.add("d-none");
+        logoutBtn?.classList.remove("d-none");
+    } else {
+        fbCurrentUser = null;
+        badge?.classList.add("d-none");
+        loginBtn?.classList.remove("d-none");
+        regBtn?.classList.remove("d-none");
+        logoutBtn?.classList.add("d-none");
+    }
+    return fbCurrentUser;
+}
+
+async function fbLogout() {
+    await fbApi("/api/v1/auth/logout", { method: "POST" });
+    localStorage.removeItem("foodbridge_token");
+    window.location.href = "/login";
+}
+
+function detectGeo(latId, lngId) {
+    if (!navigator.geolocation) {
+        alert("Browser geolocation is not supported.");
+        return;
+    }
+    navigator.geolocation.getCurrentPosition(
+        (pos) => {
+            document.getElementById(latId).value = pos.coords.latitude.toFixed(6);
+            document.getElementById(lngId).value = pos.coords.longitude.toFixed(6);
+        },
+        () => alert("Location permission denied; please enter coordinates or pick on map.")
+    );
+}
+
+function fbSwitchTab(tabId, btnEl) {
+    document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("d-none"));
+    document.getElementById(tabId)?.classList.remove("d-none");
+    document.querySelectorAll(".sidebar-link").forEach((b) => b.classList.remove("active"));
+    btnEl?.classList.add("active");
+}
+
+async function fbLoadNotifications(targetId) {
+    const box = document.getElementById(targetId);
+    if (!box) return;
+    const res = await fbApi("/api/v1/notifications");
+    if (!res.ok || !res.body.success) return;
+    const notes = res.body.data || [];
+    if (!notes.length) {
+        box.innerHTML = `<p class="small text-secondary mb-0">No notifications yet.</p>`;
+        return;
+    }
+    box.innerHTML = notes
+        .map(
+            (n) => `
+        <div class="border-bottom py-2">
+            <div class="d-flex justify-content-between">
+                <strong class="small">${fbEsc(n.title)}</strong>
+                <span class="small text-secondary">${fbEsc(n.created_at.slice(0, 16).replace("T", " "))}</span>
+            </div>
+            <div class="small text-secondary">${fbEsc(n.message)}</div>
+        </div>`
+        )
+        .join("");
+}
+
+async function fbChangePassword(curId, newId, alertId) {
+    const res = await fbApi("/api/v1/auth/password", {
+        method: "PATCH",
+        body: JSON.stringify({
+            current_password: document.getElementById(curId).value,
+            new_password: document.getElementById(newId).value,
+        }),
+    });
+    fbAlert(alertId, res.body.message, res.ok && res.body.success);
+}
+
+document.addEventListener("DOMContentLoaded", fbLoadUser);

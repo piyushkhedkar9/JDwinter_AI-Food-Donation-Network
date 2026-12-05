@@ -1,4 +1,4 @@
-name: FoodBridge CI
+name: FoodBridge CI/CD
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     branches: [ main ]
 
 jobs:
-  test-and-verify:
+  test-quality-build:
     runs-on: ubuntu-latest
 
     steps:
@@ -24,8 +24,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run automated test suite
+      - name: Python syntax & compile check
+        run: python -m compileall -q app config.py run.py mcp_server.py
+
+      - name: Run Pytest suite
         run: python -m pytest -v
 
-      - name: Verify Flask app factory boots cleanly
-        run: python -c "from app import create_app; app = create_app({'TESTING': True, 'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:'}); print('App booted:', app.name)"
+      - name: Verify app factory & Docker build context
+        run: |
+          python -c "from app import create_app; app = create_app({'TESTING': True, 'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:'}); print('OK:', app.name)"
+          docker build -t foodbridge:ci .

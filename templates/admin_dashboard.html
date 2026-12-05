@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block title %}Admin &amp; AI Governance Dashboard | FoodBridge{% endblock %}
+
+{% block content %}
+<div class="dashboard-shell">
+    <aside class="sidebar">
+        <div class="sidebar-heading">Admin &amp; AI Governance</div>
+        <button class="sidebar-link active" onclick="fbSwitchTab('admOverview', this)"><i data-lucide="bar-chart-3" width="16"></i> Platform Overview</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('admVerify', this)"><i data-lucide="shield-check" width="16"></i> NGO &amp; User Control</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('admComplaints', this)"><i data-lucide="alert-triangle" width="16"></i> Complaints &amp; Audit</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('admAI', this)"><i data-lucide="cpu" width="16"></i> OpenClaw, RAG &amp; n8n</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('admAiLogs', this)"><i data-lucide="file-text" width="16"></i> AI Usage Log</button>
+    </aside>
+
+    <main class="main-workspace">
+        <div id="admAuthGate" class="alert alert-warning d-none">
+            Please <a href="/login">sign in as Platform Administrator</a> to manage verifications, users, and AI logs.
+        </div>
+
+        <!-- Overview -->
+        <section id="admOverview" class="dash-section">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h1 class="h4 fw-bold mb-0">Platform Operations &amp; Analytics</h1>
+                <button class="btn btn-sm btn-fb" onclick="loadAdminDashboard()">Refresh</button>
+            </div>
+            <div class="row g-3 mb-4">
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Total Users</div><div class="kpi-number" id="aKpiUsers">0</div></div></div>
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Pending NGOs</div><div class="kpi-number" id="aKpiPendNgo">0</div></div></div>
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Active Donations</div><div class="kpi-number" id="aKpiActive">0</div></div></div>
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Open Complaints</div><div class="kpi-number" id="aKpiComp">0</div></div></div>
+            </div>
+            <div class="saas-card p-3">
+                <h2 class="h6 fw-bold mb-3">Category Distribution</h2>
+                <canvas id="adminChart" height="90"></canvas>
+            </div>
+        </section>
+
+        <!-- NGO Verification & Users -->
+        <section id="admVerify" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">NGO Verification &amp; User Management</h2>
+            <div id="admVerifyAlert"></div>
+            <div class="saas-card p-3 mb-4 table-responsive">
+                <h3 class="h6 fw-bold mb-2">NGO Organizations</h3>
+                <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>Organization</th><th>City</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody id="admNgoTable"></tbody>
+                </table>
+            </div>
+            <div class="saas-card p-3 table-responsive">
+                <h3 class="h6 fw-bold mb-2">Platform Users</h3>
+                <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Account</th><th>Action</th></tr></thead>
+                    <tbody id="admUserTable"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Complaints & Audit -->
+        <section id="admComplaints" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">Complaints &amp; Platform Activity Audit Logs</h2>
+            <div class="saas-card p-3 mb-4 table-responsive">
+                <h3 class="h6 fw-bold mb-2">Complaints Queue</h3>
+                <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>Reporter</th><th>Target</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody id="admCompTable"></tbody>
+                </table>
+            </div>
+            <div class="saas-card p-3 table-responsive">
+                <h3 class="h6 fw-bold mb-2">Recent Audit Logs</h3>
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Entity</th><th>Transition</th><th>Details</th></tr></thead>
+                    <tbody id="admAuditTable"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- OpenClaw, RAG & n8n -->
+        <section id="admAI" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">OpenClaw Orchestration, RAG &amp; n8n Automation</h2>
+            <div class="row g-3">
+                <div class="col-lg-6">
+                    <div class="saas-card p-3 h-100">
+                        <h3 class="h6 fw-bold mb-2">OpenClaw Admin Assistant</h3>
+                        <p class="small text-secondary">Executes role-scoped read-only tools with RAG grounding.</p>
+                        <form class="d-flex gap-2 mb-2" onsubmit="askOpenClaw(event)">
+                            <input id="ocPrompt" class="form-control form-control-sm" placeholder="e.g. Show admin summary and available donations" required>
+                            <button class="btn btn-sm btn-fb" type="submit">Run</button>
+                        </form>
+                        <div id="ocOutput" class="small"></div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="saas-card p-3 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h3 class="h6 fw-bold mb-0">n8n Workflow Executions</h3>
+                            <button class="btn btn-sm btn-outline-fb" onclick="runAdminExpirySweep()">Trigger Expiry Sweep</button>
+                        </div>
+                        <div id="admN8nList" class="small"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Mandatory AI Usage Log Dashboard -->
+        <section id="admAiLogs" class="dash-section d-none">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                <h2 class="h5 fw-bold mb-0">AI Usage Log (Annexure A Evaluation)</h2>
+                <a href="/api/v1/ai/usage-logs?format=csv" class="btn btn-sm btn-outline-fb">Export CSV Report</a>
+            </div>
+            <div class="saas-card p-3 mb-3">
+                <div class="row g-2">
+                    <div class="col-md-4"><input id="logSearch" class="form-control form-control-sm" placeholder="Search task, prompt, files..." oninput="loadAiUsageLogs()"></div>
+                    <div class="col-md-3">
+                        <select id="logTool" class="form-select form-select-sm" onchange="loadAiUsageLogs()">
+                            <option value="">All Tools</option>
+                            <option>Antigravity</option><option>OpenClaw</option><option>n8n</option><option>RAG</option><option>MCP</option><option>LLM API</option><option>AI Agent</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2"><input type="date" id="logFrom" class="form-control form-control-sm" onchange="loadAiUsageLogs()"></div>
+                    <div class="col-md-2"><input type="date" id="logTo" class="form-control form-control-sm" onchange="loadAiUsageLogs()"></div>
+                    <div class="col-md-1"><button class="btn btn-sm btn-outline-secondary w-100" onclick="loadAiUsageLogs()">Go</button></div>
+                </div>
+            </div>
+            <div class="saas-card p-3 table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr><th>Tool</th><th>Timestamp</th><th>Task</th><th>Where Used</th><th>Validation &amp; Changes</th><th>Decision</th><th>Tests</th></tr>
+                    </thead>
+                    <tbody id="admAiLogTable"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+{% endblock %}

@@ -1,105 +1,85 @@
+import csv
+import io
 import os
-from functools import wraps
-from typing import Any, Callable, Optional, Tuple
+from datetime import datetime
+from typing import Any, Dict
 
-from flask import Blueprint, current_app, g, jsonify, request, session
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from flask import Blueprint, Response, current_app, g, jsonify, request, session
 
 from app import db
 from app.models import (
-    Collection,
+    AIInteractionHistory,
+    AIUsageLog,
+    AuditLog,
+    Beneficiary,
+    Complaint,
+    DistributionRecord,
     Donation,
     DonationRequest,
+    DonorProfile,
+    NGOProfile,
     Notification,
     Organization,
+    PickupAssignment,
+    Review,
     User,
+    VolunteerProfile,
     WorkflowEvent,
 )
-from app.services.ai_service import query_rag_assistant, suggest_food_metadata
 from app.services.automation_service import process_n8n_inbound_action
 from app.services.donation_service import (
+    claim_pickup_assignment,
     create_donation,
     decide_request,
+    delete_donation,
+    log_audit,
     request_donation,
+    update_donation,
     update_donation_status,
 )
-from app.services.matching_service import match_ngos
+from app.services.matching_agent import haversine_km, recommend_ngos_for_donation
+from app.services.openclaw_service import run_openclaw_assistant
+from app.services.rag_service import query_rag, suggest_donation_ai_metadata
+from app.utils.security import (
+    auth_required,
+    check_login_rate_limit,
+    current_authenticated_user,
+    generate_auth_token,
+    json_response,
+    reset_login_rate_limit,
+    validate_and_save_image,
+    validate_password_strength,
+)
+from app.utils.validators import validate_coordinates, validate_email
 
 api = Blueprint("api", __name__)
-
-
-def _token_serializer() -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="foodbridge-auth")
-
-
-def _generate_token(user: User) -> str:
-    return _token_serializer().dumps({"user_id": user.id, "role": user.role})
-
-
-def _current_user() -> Optional[User]:
-    auth_header = request.headers.get("Authorization", "")
-    if auth_header.startswith("Bearer "):
-        token = auth_header.split(" ", 1)[1].strip()
-        try:
-            payload = _token_serializer().loads(token, max_age=86400 * 7)
-            user = db.session.get(User, payload.get("user_id"))
-            if user and user.is_active:
-                return user
-        except (BadSignature, SignatureExpired):
-            return None
-
-    uid = session.get("user_id")
-    if uid:
-        user = db.session.get(User, uid)
-        if user and user.is_active:
-            return user
-    return None
-
-
-def _json_response(
-    success: bool, message: str, data: Any = None, status: int = 200
-) -> Tuple[Any, int]:
-    return jsonify({"success": success, "message": message, "data": data}), status
-
-
-def auth_required(*roles: str) -> Callable:
-    def decorator(fn: Callable) -> Callable:
-        @wraps(fn)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            user = _current_user()
-            if not user:
-                return _json_response(False, "Authentication required.", None, 401)
-            if roles and user.role not in roles:
-                return _json_response(
-                    False, f"Access denied for role '{user.role}'.", None, 403
-                )
-            g.current_user = user
-            return fn(*args, **kwargs)
-
-        return wrapper
-
-    return decorator
 
 
 @api.route("/health", methods=["GET"])
 def health():
     return jsonify({
-        "project": "FoodBridge - AI Food Donation & Distribution Network",
+        "project": "FoodBridge - AI-Based Smart Food Donation & Distribution Network",
         "status": "Running Successfully",
         "version": "2.0",
-        "features": {
-            "rag": "local-tfidf-rag"
-            + ("+llm" if os.getenv("LLM_API_KEY", "").strip() else ""),
-            "n8n_webhook_configured": bool(os.getenv("N8N_WEBHOOK_URL", "").strip()),
+        "api_prefix": "/api/v1",
+        "database_dialect": db.engine.dialect.name,
+        "ai_modules": {
+            "rag": "vector-db+llm" if os.getenv("LLM_API_KEY", "").strip() else "local-vector-rag",
+            "matching_agent": "enabled",
+            "openclaw": "role-scoped",
             "mcp_server": "mcp_server.py",
+            "n8n_configured": bool(os.getenv("N8N_WEBHOOK_URL", "").strip()),
         },
         "counts": {
             "users": User.query.count(),
             "donations": Donation.query.count(),
             "verified_ngos": Organization.query.filter_by(verification_status="verified").count(),
+            "ai_usage_logs": AIUsageLog.query.count(),
         },
     })
 
+
+# ---------------- AUTHENTICATION & PROFILES ----------------
 
 @api.route("/auth/register", methods=["POST"])
 def register():
@@ -109,44 +89,92 @@ def register():
     password = payload.get("password") or ""
     role = (payload.get("role") or "donor").strip().lower()
 
-    if not full_name or not email or len(password) < 6:
-        return _json_response(
-            False, "Full name, valid email, and password (min 6 chars) are required.", None, 400
-        )
+    if not full_name or not validate_email(email):
+        return json_response(False, "Full name and valid email address are required.", None, 400)
+
+    pw_err = validate_password_strength(password)
+    if pw_err:
+        return json_response(False, pw_err, None, 400)
+
     if role not in ("donor", "ngo", "volunteer"):
-        return _json_response(False, "Role must be donor, ngo, or volunteer.", None, 400)
+        return json_response(False, "Role must be donor, ngo, or volunteer.", None, 400)
+
     if User.query.filter_by(email=email).first():
-        return _json_response(False, "An account with this email already exists.", None, 409)
+        return json_response(False, "An account with this email already exists.", None, 409)
+
+    lat, lng, coord_err = validate_coordinates(payload.get("latitude"), payload.get("longitude"))
+    if coord_err:
+        return json_response(False, coord_err, None, 400)
 
     user = User(
         full_name=full_name,
         email=email,
         phone=(payload.get("phone") or "").strip(),
         role=role,
-        address=(payload.get("address") or "Nagpur").strip(),
-        city=(payload.get("city") or "Nagpur").strip(),
     )
     user.set_password(password)
     db.session.add(user)
     db.session.flush()
 
-    if role == "ngo":
+    address = (payload.get("address") or "Nagpur").strip()
+    city = (payload.get("city") or "Nagpur").strip()
+
+    if role == "donor":
+        db.session.add(
+            DonorProfile(
+                user_id=user.id,
+                donor_type=(payload.get("donor_type") or "Restaurant").strip(),
+                business_name=(payload.get("business_name") or full_name).strip(),
+                license_number=(payload.get("license_number") or "").strip(),
+                address=address,
+                city=city,
+                latitude=lat,
+                longitude=lng,
+                verification_status="verified",
+            )
+        )
+    elif role == "ngo":
         org = Organization(
             user_id=user.id,
             organization_name=(payload.get("organization_name") or full_name).strip(),
-            address=(payload.get("address") or "Nagpur").strip(),
-            city=(payload.get("city") or "Nagpur").strip(),
-            food_needs=(payload.get("food_needs") or "Cooked Meals, Bakery, Fruits").strip(),
-            capacity_servings=int(payload.get("capacity_servings") or 50),
+            registration_no=(payload.get("registration_no") or "").strip(),
+            address=address,
+            city=city,
+            latitude=lat,
+            longitude=lng,
             verification_status="pending",
             contact_person=full_name,
         )
         db.session.add(org)
+        db.session.flush()
+        db.session.add(
+            NGOProfile(
+                user_id=user.id,
+                organization_id=org.id,
+                food_needs=(payload.get("food_needs") or "Cooked Meals, Bakery, Fruits").strip(),
+                capacity_servings=int(payload.get("capacity_servings") or 50),
+            )
+        )
+    elif role == "volunteer":
+        db.session.add(
+            VolunteerProfile(
+                user_id=user.id,
+                vehicle_type=(payload.get("vehicle_type") or "Two-Wheeler").strip(),
+                service_area=(payload.get("service_area") or city).strip(),
+                city=city,
+                latitude=lat,
+                longitude=lng,
+                availability_status="Available",
+            )
+        )
 
+    log_audit(user.id, "user_registered", "user", user.id, "", role, f"Registered {email}")
     db.session.commit()
+
+    session.permanent = True
     session["user_id"] = user.id
-    token = _generate_token(user)
-    return _json_response(
+    token = generate_auth_token(user)
+    return json_response(
         True,
         "Account registered successfully.",
         {"user": user.to_dict(include_private=True), "token": token},
@@ -159,16 +187,24 @@ def login():
     payload = request.get_json(silent=True) or {}
     email = (payload.get("email") or "").strip().lower()
     password = payload.get("password") or ""
+    rate_key = f"{request.remote_addr or 'local'}:{email}"
+
+    if not check_login_rate_limit(rate_key):
+        return json_response(False, "Too many login attempts. Please wait a few minutes.", None, 429)
 
     user = User.query.filter_by(email=email).first()
     if not user or not user.check_password(password):
-        return _json_response(False, "Invalid email or password.", None, 401)
-    if not user.is_active:
-        return _json_response(False, "Account is deactivated.", None, 403)
+        return json_response(False, "Invalid email or password.", None, 401)
+    if user.is_suspended or not user.is_active:
+        return json_response(False, "Account is suspended or inactive.", None, 403)
 
+    reset_login_rate_limit(rate_key)
+    session.permanent = True
     session["user_id"] = user.id
-    token = _generate_token(user)
-    return _json_response(
+    token = generate_auth_token(user)
+    log_audit(user.id, "user_login", "user", user.id, "", user.role, "Authenticated")
+    db.session.commit()
+    return json_response(
         True,
         "Logged in successfully.",
         {"user": user.to_dict(include_private=True), "token": token},
@@ -178,43 +214,137 @@ def login():
 @api.route("/auth/logout", methods=["POST"])
 def logout():
     session.pop("user_id", None)
-    return _json_response(True, "Logged out successfully.")
+    return json_response(True, "Logged out successfully.")
 
 
 @api.route("/auth/me", methods=["GET"])
 def me():
-    user = _current_user()
+    user = current_authenticated_user()
     if not user:
-        return _json_response(False, "Not signed in.", None, 401)
-    return _json_response(True, "Current user loaded.", user.to_dict(include_private=True))
+        return json_response(False, "Not signed in.", None, 401)
+    return json_response(True, "Current user loaded.", user.to_dict(include_private=True))
+
+
+@api.route("/auth/password", methods=["PATCH"])
+@auth_required()
+def change_password():
+    payload = request.get_json(silent=True) or {}
+    current_pw = payload.get("current_password") or ""
+    new_pw = payload.get("new_password") or ""
+    if not g.current_user.check_password(current_pw):
+        return json_response(False, "Current password is incorrect.", None, 400)
+    pw_err = validate_password_strength(new_pw)
+    if pw_err:
+        return json_response(False, pw_err, None, 400)
+    g.current_user.set_password(new_pw)
+    log_audit(g.current_user.id, "password_changed", "user", g.current_user.id, "", "", "Password rotated")
+    db.session.commit()
+    return json_response(True, "Password updated securely.")
+
+
+@api.route("/profile", methods=["PATCH"])
+@auth_required()
+def update_profile():
+    payload = request.get_json(silent=True) or {}
+    user = g.current_user
+    if "full_name" in payload and (payload["full_name"] or "").strip():
+        user.full_name = payload["full_name"].strip()
+    if "phone" in payload:
+        user.phone = (payload["phone"] or "").strip()
+
+    lat, lng, coord_err = validate_coordinates(payload.get("latitude"), payload.get("longitude"))
+    if coord_err:
+        return json_response(False, coord_err, None, 400)
+
+    if user.role == "donor" and user.donor_profile:
+        p = user.donor_profile
+        for field in ("donor_type", "business_name", "license_number", "address", "city"):
+            if field in payload and payload[field] is not None:
+                setattr(p, field, str(payload[field]).strip())
+        if lat is not None:
+            p.latitude, p.longitude = lat, lng
+
+    elif user.role == "ngo":
+        if user.organization:
+            o = user.organization
+            for field in ("organization_name", "registration_no", "address", "city", "contact_person"):
+                if field in payload and payload[field] is not None:
+                    setattr(o, field, str(payload[field]).strip())
+            if lat is not None:
+                o.latitude, o.longitude = lat, lng
+        if user.ngo_profile:
+            np = user.ngo_profile
+            if "food_needs" in payload:
+                np.food_needs = (payload["food_needs"] or "").strip()
+            if "capacity_servings" in payload:
+                np.capacity_servings = max(1, int(payload["capacity_servings"]))
+            if "operating_hours" in payload:
+                np.operating_hours = (payload["operating_hours"] or "").strip()
+
+    elif user.role == "volunteer" and user.volunteer_profile:
+        vp = user.volunteer_profile
+        for field in ("vehicle_type", "service_area", "city", "availability_status"):
+            if field in payload and payload[field] is not None:
+                setattr(vp, field, str(payload[field]).strip())
+        if lat is not None:
+            vp.latitude, vp.longitude = lat, lng
+
+    db.session.commit()
+    return json_response(True, "Profile updated.", user.to_dict(include_private=True))
+
+
+# ---------------- UPLOADS & DONATIONS ----------------
+
+@api.route("/uploads/image", methods=["POST"])
+@auth_required("donor", "admin")
+def upload_image():
+    file = request.files.get("image")
+    url, err = validate_and_save_image(file)
+    if err:
+        return json_response(False, err, None, 400)
+    return json_response(True, "Image uploaded securely.", {"image_url": url}, 201)
 
 
 @api.route("/donations", methods=["GET"])
 def list_donations():
-    user = _current_user()
+    user = current_authenticated_user()
     category = (request.args.get("category") or "").strip()
     status = (request.args.get("status") or "").strip()
     search = (request.args.get("q") or "").strip().lower()
+    mine_only = request.args.get("mine") == "1"
+
+    lat_arg = request.args.get("lat")
+    lng_arg = request.args.get("lng")
+    max_km_arg = request.args.get("max_km")
+    user_lat, user_lng, _ = validate_coordinates(lat_arg, lng_arg)
+    max_km = float(max_km_arg) if max_km_arg else None
 
     query = Donation.query.order_by(Donation.created_at.desc())
+    if mine_only and user:
+        query = query.filter_by(donor_id=user.id)
     if category:
         query = query.filter_by(category=category)
     if status:
         query = query.filter_by(status=status)
 
     items = []
-    for donation in query.all():
-        if donation.is_expired():
-            donation.status = "Expired"
+    for d in query.all():
+        if d.is_expired():
+            d.status = "Expired"
             db.session.commit()
-        if search and search not in f"{donation.title} {donation.description} {donation.city}".lower():
+        if search and search not in f"{d.title} {d.description} {d.city} {d.category}".lower():
             continue
-        can_see_contact = bool(
-            user and (user.role == "admin" or user.id == donation.donor_id)
-        )
-        items.append(donation.to_dict(include_contact=can_see_contact))
 
-    return _json_response(True, "Donations retrieved.", items)
+        dist = haversine_km(user_lat, user_lng, d.latitude, d.longitude)
+        if max_km is not None and dist is not None and dist > max_km:
+            continue
+
+        can_see_contact = bool(user and (user.role in ("admin", "volunteer") or user.id == d.donor_id))
+        row = d.to_dict(include_contact=can_see_contact)
+        row["distance_km"] = dist
+        items.append(row)
+
+    return json_response(True, "Donations loaded.", items)
 
 
 @api.route("/donations", methods=["POST"])
@@ -223,27 +353,60 @@ def publish_donation():
     payload = request.get_json(silent=True) or {}
     donation, err = create_donation(g.current_user, payload)
     if err:
-        return _json_response(False, err, None, 400)
-    return _json_response(
-        True,
-        "Donation created successfully.",
-        donation.to_dict(include_contact=True),
-        201,
-    )
+        return json_response(False, err, None, 400)
+    return json_response(True, "Donation created successfully.", donation.to_dict(include_contact=True), 201)
 
 
 @api.route("/donations/<int:donation_id>", methods=["GET"])
 def get_donation(donation_id: int):
     donation = db.session.get(Donation, donation_id)
     if not donation:
-        return _json_response(False, "Donation not found.", None, 404)
-    user = _current_user()
+        return json_response(False, "Donation not found.", None, 404)
+    user = current_authenticated_user()
     include_contact = bool(user and (user.role in ("admin", "volunteer") or user.id == donation.donor_id))
     data = donation.to_dict(include_contact=include_contact)
     if user and (user.id == donation.donor_id or user.role == "admin"):
         data["requests"] = [r.to_dict() for r in donation.requests]
-    return _json_response(True, "Donation loaded.", data)
+    return json_response(True, "Donation details loaded.", data)
 
+
+@api.route("/donations/<int:donation_id>", methods=["PATCH"])
+@auth_required("donor", "admin")
+def edit_donation(donation_id: int):
+    payload = request.get_json(silent=True) or {}
+    donation, err = update_donation(donation_id, g.current_user, payload)
+    if err:
+        return json_response(False, err, None, 400)
+    return json_response(True, "Donation updated.", donation.to_dict(include_contact=True))
+
+
+@api.route("/donations/<int:donation_id>", methods=["DELETE"])
+@auth_required("donor", "admin")
+def remove_donation(donation_id: int):
+    ok, err = delete_donation(donation_id, g.current_user)
+    if not ok:
+        return json_response(False, err or "Delete failed", None, 400)
+    return json_response(True, "Donation deleted.")
+
+
+@api.route("/donations/<int:donation_id>/status", methods=["PATCH"])
+@auth_required()
+def change_donation_status(donation_id: int):
+    payload = request.get_json(silent=True) or {}
+    donation, err = update_donation_status(
+        donation_id=donation_id,
+        new_status=(payload.get("status") or "").strip(),
+        actor=g.current_user,
+        pickup_code=(payload.get("pickup_code") or "").strip(),
+        beneficiaries_served=payload.get("beneficiaries_served"),
+        distribution_note=(payload.get("distribution_note") or "").strip(),
+    )
+    if err:
+        return json_response(False, err, None, 400)
+    return json_response(True, f"Status updated to {donation.status}.", donation.to_dict(include_contact=True))
+
+
+# ---------------- REQUESTS, PICKUPS & DISTRIBUTIONS ----------------
 
 @api.route("/donations/<int:donation_id>/requests", methods=["POST"])
 @auth_required("ngo", "admin")
@@ -251,8 +414,8 @@ def submit_request(donation_id: int):
     payload = request.get_json(silent=True) or {}
     req, err = request_donation(donation_id, g.current_user, payload)
     if err:
-        return _json_response(False, err, None, 400)
-    return _json_response(True, "Request submitted successfully.", req.to_dict(), 201)
+        return json_response(False, err, None, 400)
+    return json_response(True, "Request submitted.", req.to_dict(), 201)
 
 
 @api.route("/requests/my", methods=["GET"])
@@ -260,19 +423,18 @@ def submit_request(donation_id: int):
 def my_requests():
     user = g.current_user
     if user.role == "ngo":
-        reqs = DonationRequest.query.filter_by(receiver_id=user.id).order_by(
-            DonationRequest.created_at.desc()
-        ).all()
-    elif user.role == "donor":
+        reqs = DonationRequest.query.filter_by(receiver_id=user.id).order_by(DonationRequest.created_at.desc()).all()
+        return json_response(True, "NGO requests loaded.", [r.to_dict(include_pickup_details=True) for r in reqs])
+    if user.role == "donor":
         reqs = (
             DonationRequest.query.join(Donation)
             .filter(Donation.donor_id == user.id)
             .order_by(DonationRequest.created_at.desc())
             .all()
         )
-    else:
-        reqs = DonationRequest.query.order_by(DonationRequest.created_at.desc()).all()
-    return _json_response(True, "Requests loaded.", [r.to_dict() for r in reqs])
+        return json_response(True, "Donor incoming requests loaded.", [r.to_dict(include_pickup_details=True) for r in reqs])
+    reqs = DonationRequest.query.order_by(DonationRequest.created_at.desc()).all()
+    return json_response(True, "All requests loaded.", [r.to_dict(include_pickup_details=True) for r in reqs])
 
 
 @api.route("/requests/<int:request_id>", methods=["PATCH"])
@@ -282,38 +444,155 @@ def update_request(request_id: int):
     action = (payload.get("action") or "").strip().lower()
     req, err = decide_request(request_id, action, g.current_user)
     if err:
-        return _json_response(False, err, None, 400)
-    return _json_response(True, f"Request {action}ed.", req.to_dict())
+        return json_response(False, err, None, 400)
+    return json_response(True, f"Request {action}ed.", req.to_dict(include_pickup_details=True))
 
 
-@api.route("/donations/<int:donation_id>/status", methods=["PATCH"])
+@api.route("/pickups", methods=["GET"])
 @auth_required()
-def change_donation_status(donation_id: int):
-    payload = request.get_json(silent=True) or {}
-    new_status = (payload.get("status") or "").strip()
-    pickup_code = (payload.get("pickup_code") or "").strip()
-    donation, err = update_donation_status(
-        donation_id, new_status, g.current_user, pickup_code=pickup_code
-    )
-    if err:
-        return _json_response(False, err, None, 400)
-    return _json_response(
-        True,
-        f"Donation status updated to {new_status}.",
-        donation.to_dict(include_contact=True),
-    )
+def list_pickups():
+    user = g.current_user
+    if user.role == "donor":
+        rows = (
+            PickupAssignment.query.join(Donation)
+            .filter(Donation.donor_id == user.id)
+            .order_by(PickupAssignment.scheduled_at.desc())
+            .all()
+        )
+    elif user.role == "ngo":
+        rows = (
+            PickupAssignment.query.join(DonationRequest)
+            .filter(DonationRequest.receiver_id == user.id)
+            .order_by(PickupAssignment.scheduled_at.desc())
+            .all()
+        )
+    else:
+        rows = PickupAssignment.query.order_by(PickupAssignment.scheduled_at.desc()).all()
+    return json_response(True, "Pickups loaded.", [p.to_dict() for p in rows])
 
+
+@api.route("/pickups/<int:assignment_id>/claim", methods=["POST"])
+@auth_required("volunteer", "admin")
+def claim_pickup(assignment_id: int):
+    assignment, err = claim_pickup_assignment(assignment_id, g.current_user)
+    if err:
+        return json_response(False, err, None, 400)
+    return json_response(True, "Pickup assignment claimed.", assignment.to_dict())
+
+
+@api.route("/distributions", methods=["GET"])
+@auth_required()
+def list_distributions():
+    user = g.current_user
+    q = DistributionRecord.query.order_by(DistributionRecord.distributed_at.desc())
+    if user.role == "ngo":
+        q = q.filter_by(ngo_user_id=user.id)
+    return json_response(True, "Distributions loaded.", [d.to_dict() for d in q.all()])
+
+
+@api.route("/beneficiaries", methods=["GET", "POST"])
+@auth_required("ngo", "admin")
+def manage_beneficiaries():
+    if request.method == "GET":
+        q = Beneficiary.query.order_by(Beneficiary.created_at.desc())
+        if g.current_user.role == "ngo":
+            q = q.filter_by(ngo_user_id=g.current_user.id)
+        return json_response(True, "Beneficiaries loaded.", [b.to_dict() for b in q.all()])
+
+    payload = request.get_json(silent=True) or {}
+    group_name = (payload.get("group_name") or "").strip()
+    location = (payload.get("location") or "").strip()
+    if not group_name or not location:
+        return json_response(False, "Group name and location are required.", None, 400)
+    b = Beneficiary(
+        ngo_user_id=g.current_user.id,
+        group_name=group_name,
+        location=location,
+        people_count=max(1, int(payload.get("people_count") or 10)),
+        dietary_notes=(payload.get("dietary_notes") or "General").strip(),
+    )
+    db.session.add(b)
+    db.session.commit()
+    return json_response(True, "Beneficiary group added.", b.to_dict(), 201)
+
+
+@api.route("/reviews", methods=["GET", "POST"])
+@auth_required()
+def manage_reviews():
+    if request.method == "GET":
+        rows = Review.query.order_by(Review.created_at.desc()).limit(30).all()
+        return json_response(True, "Reviews loaded.", [r.to_dict() for r in rows])
+
+    payload = request.get_json(silent=True) or {}
+    donation_id = int(payload.get("donation_id") or 0)
+    to_user_id = int(payload.get("to_user_id") or 0)
+    rating = int(payload.get("rating") or 5)
+    if not donation_id or not to_user_id or not (1 <= rating <= 5):
+        return json_response(False, "Valid donation_id, to_user_id, and rating (1-5) required.", None, 400)
+    r = Review(
+        donation_id=donation_id,
+        from_user_id=g.current_user.id,
+        to_user_id=to_user_id,
+        rating=rating,
+        comment=(payload.get("comment") or "").strip(),
+    )
+    db.session.add(r)
+    db.session.commit()
+    return json_response(True, "Review submitted.", r.to_dict(), 201)
+
+
+@api.route("/complaints", methods=["GET", "POST"])
+@auth_required()
+def manage_complaints():
+    if request.method == "GET":
+        q = Complaint.query.order_by(Complaint.created_at.desc())
+        if g.current_user.role != "admin":
+            q = q.filter_by(reporter_id=g.current_user.id)
+        return json_response(True, "Complaints loaded.", [c.to_dict() for c in q.all()])
+
+    payload = request.get_json(silent=True) or {}
+    reason = (payload.get("reason") or "").strip()
+    if len(reason) < 5:
+        return json_response(False, "Please provide a descriptive complaint reason.", None, 400)
+    c = Complaint(
+        reporter_id=g.current_user.id,
+        target_type=(payload.get("target_type") or "donation").strip(),
+        target_id=int(payload.get("target_id") or 0),
+        reason=reason,
+    )
+    db.session.add(c)
+    db.session.commit()
+    return json_response(True, "Complaint submitted for admin review.", c.to_dict(), 201)
+
+
+@api.route("/admin/complaints/<int:complaint_id>", methods=["PATCH"])
+@auth_required("admin")
+def resolve_complaint(complaint_id: int):
+    c = db.session.get(Complaint, complaint_id)
+    if not c:
+        return json_response(False, "Complaint not found.", None, 404)
+    payload = request.get_json(silent=True) or {}
+    c.status = (payload.get("status") or "Resolved").strip()
+    c.resolution_note = (payload.get("resolution_note") or "").strip()
+    log_audit(g.current_user.id, "complaint_updated", "complaint", c.id, "", c.status, c.resolution_note)
+    db.session.commit()
+    return json_response(True, "Complaint updated.", c.to_dict())
+
+
+# ---------------- AI, RAG, MATCHING AGENT, OPENCLAW, AI USAGE LOG ----------------
 
 @api.route("/matches/<int:donation_id>", methods=["GET"])
 def smart_matches(donation_id: int):
     donation = db.session.get(Donation, donation_id)
     if not donation:
-        return _json_response(False, "Donation not found.", None, 404)
-    ngos = Organization.query.filter_by(verification_status="verified").all()
-    ranked = match_ngos(donation, ngos, verified_only=True)
-    return _json_response(
+        return json_response(False, "Donation not found.", None, 404)
+    max_km_arg = request.args.get("max_km")
+    max_km = float(max_km_arg) if max_km_arg else None
+    orgs = Organization.query.filter_by(verification_status="verified").all()
+    ranked = recommend_ngos_for_donation(donation, orgs, verified_only=True, max_distance_km=max_km)
+    return json_response(
         True,
-        "Smart NGO matches computed.",
+        "AI Matching Agent recommendations generated.",
         {"donation_id": donation.id, "donation_title": donation.title, "matches": ranked},
     )
 
@@ -323,13 +602,15 @@ def ai_suggest_category():
     payload = request.get_json(silent=True) or {}
     title = (payload.get("title") or "").strip()
     if not title:
-        return _json_response(False, "Food title is required for AI suggestion.", None, 400)
-    suggestion = suggest_food_metadata(
+        return json_response(False, "Food title is required.", None, 400)
+    user = current_authenticated_user()
+    suggestion = suggest_donation_ai_metadata(
         title=title,
         description=payload.get("description") or "",
         storage_note=payload.get("storage_note") or "",
+        user_id=user.id if user else None,
     )
-    return _json_response(True, "AI RAG metadata suggested.", suggestion)
+    return json_response(True, "AI metadata suggested.", suggestion)
 
 
 @api.route("/ai/rag-query", methods=["POST"])
@@ -337,19 +618,126 @@ def ai_rag_query():
     payload = request.get_json(silent=True) or {}
     question = (payload.get("question") or "").strip()
     if not question:
-        return _json_response(False, "Question is required.", None, 400)
-    result = query_rag_assistant(question, top_k=3, include_live_db=True)
-    return _json_response(True, "RAG response generated.", result)
+        return json_response(False, "Question is required.", None, 400)
+    user = current_authenticated_user()
+    res = query_rag(
+        question=question,
+        top_k=int(payload.get("top_k") or 3),
+        category_filter=payload.get("category_filter"),
+        doc_type_filter=payload.get("doc_type_filter"),
+        user_id=user.id if user else None,
+    )
+    return json_response(True, "RAG answer generated.", res)
 
+
+@api.route("/ai/openclaw", methods=["POST"])
+def ai_openclaw():
+    payload = request.get_json(silent=True) or {}
+    question = (payload.get("question") or "").strip()
+    if not question:
+        return json_response(False, "Prompt is required.", None, 400)
+    user = current_authenticated_user()
+    res = run_openclaw_assistant(question, user=user)
+    return json_response(True, "OpenClaw orchestration completed.", res)
+
+
+@api.route("/ai/usage-logs", methods=["GET", "POST"])
+def ai_usage_logs():
+    if request.method == "GET":
+        tool = (request.args.get("tool") or "").strip()
+        q_str = (request.args.get("q") or "").strip().lower()
+        date_from = (request.args.get("date_from") or "").strip()
+        date_to = (request.args.get("date_to") or "").strip()
+        fmt = (request.args.get("format") or "json").strip().lower()
+
+        query = AIUsageLog.query.order_by(AIUsageLog.timestamp.desc())
+        if tool:
+            query = query.filter(AIUsageLog.tool_name.ilike(f"%{tool}%"))
+        if date_from:
+            try:
+                query = query.filter(AIUsageLog.timestamp >= datetime.fromisoformat(date_from))
+            except ValueError:
+                pass
+        if date_to:
+            try:
+                query = query.filter(AIUsageLog.timestamp <= datetime.fromisoformat(date_to + "T23:59:59"))
+            except ValueError:
+                pass
+
+        rows = [
+            r
+            for r in query.all()
+            if not q_str
+            or q_str in f"{r.tool_name} {r.task_performed} {r.prompt_used} {r.where_used}".lower()
+        ]
+
+        if fmt == "csv":
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow([
+                "ID", "Tool", "Timestamp", "Task", "Prompt", "Output", "Files",
+                "Developer Changes", "Validation", "Where Used", "Decision Reason", "Test Results",
+            ])
+            for r in rows:
+                writer.writerow([
+                    r.id, r.tool_name, r.timestamp.isoformat(), r.task_performed, r.prompt_used,
+                    r.ai_output, r.files_affected, r.developer_changes, r.validation_performed,
+                    r.where_used, r.decision_reason, r.test_results,
+                ])
+            return Response(
+                buf.getvalue(),
+                mimetype="text/csv",
+                headers={"Content-Disposition": "attachment; filename=ai_usage_logs.csv"},
+            )
+
+        return json_response(True, "AI usage logs loaded.", [r.to_dict() for r in rows])
+
+    user = current_authenticated_user()
+    if not user or user.role != "admin":
+        return json_response(False, "Admin authentication required to log AI usage.", None, 403)
+    payload = request.get_json(silent=True) or {}
+    if not payload.get("tool_name") or not payload.get("task_performed"):
+        return json_response(False, "tool_name and task_performed are required.", None, 400)
+    entry = AIUsageLog(
+        tool_name=payload["tool_name"].strip(),
+        task_performed=payload["task_performed"].strip(),
+        prompt_used=(payload.get("prompt_used") or "").strip(),
+        ai_output=(payload.get("ai_output") or "").strip(),
+        files_affected=(payload.get("files_affected") or "").strip(),
+        developer_changes=(payload.get("developer_changes") or "").strip(),
+        validation_performed=(payload.get("validation_performed") or "").strip(),
+        where_used=(payload.get("where_used") or "").strip(),
+        decision_reason=(payload.get("decision_reason") or "").strip(),
+        test_results=(payload.get("test_results") or "Passed").strip(),
+        developer_notes=(payload.get("developer_notes") or "").strip(),
+    )
+    db.session.add(entry)
+    db.session.commit()
+    return json_response(True, "AI usage log recorded.", entry.to_dict(), 201)
+
+
+@api.route("/ai/interactions", methods=["GET"])
+@auth_required("admin")
+def list_ai_interactions():
+    rows = AIInteractionHistory.query.order_by(AIInteractionHistory.created_at.desc()).limit(30).all()
+    return json_response(True, "AI interaction history loaded.", [r.to_dict() for r in rows])
+
+
+# ---------------- ADMIN, NGOS, NOTIFICATIONS & N8N WEBHOOKS ----------------
 
 @api.route("/ngos", methods=["GET"])
 def list_ngos():
-    user = _current_user()
+    user = current_authenticated_user()
     is_admin = bool(user and user.role == "admin")
     orgs = Organization.query.order_by(Organization.created_at.desc()).all()
-    return _json_response(
-        True, "NGOs loaded.", [o.to_dict(include_private=is_admin) for o in orgs]
-    )
+    result = []
+    for o in orgs:
+        d = o.to_dict(include_private=is_admin)
+        if o.user and o.user.ngo_profile:
+            d["food_needs"] = o.user.ngo_profile.food_needs
+            d["capacity_servings"] = o.user.ngo_profile.capacity_servings
+        result.append(d)
+    return json_response(True, "NGOs loaded.", result)
 
 
 @api.route("/admin/ngos/<int:org_id>/verify", methods=["PATCH"])
@@ -357,37 +745,84 @@ def list_ngos():
 def verify_ngo(org_id: int):
     org = db.session.get(Organization, org_id)
     if not org:
-        return _json_response(False, "Organization not found.", None, 404)
+        return json_response(False, "Organization not found.", None, 404)
     payload = request.get_json(silent=True) or {}
     status = (payload.get("verification_status") or "verified").strip().lower()
     if status not in ("verified", "rejected", "pending"):
-        return _json_response(False, "Invalid verification status.", None, 400)
+        return json_response(False, "Invalid verification status.", None, 400)
+    old = org.verification_status
     org.verification_status = status
+    log_audit(g.current_user.id, "ngo_verification", "organization", org.id, old, status, org.organization_name)
     db.session.add(
         Notification(
             user_id=org.user_id,
             title="Organization Verification Update",
-            message=f"{org.organization_name} verification status is now: {status}.",
+            message=f"{org.organization_name} verification status updated to: {status}.",
             type="info",
         )
     )
     db.session.commit()
-    return _json_response(
-        True, f"Organization marked {status}.", org.to_dict(include_private=True)
-    )
+    return json_response(True, f"NGO marked {status}.", org.to_dict(include_private=True))
+
+
+@api.route("/admin/donors/<int:donor_profile_id>/verify", methods=["PATCH"])
+@auth_required("admin")
+def verify_donor_profile(donor_profile_id: int):
+    dp = db.session.get(DonorProfile, donor_profile_id)
+    if not dp:
+        return json_response(False, "Donor profile not found.", None, 404)
+    payload = request.get_json(silent=True) or {}
+    status = (payload.get("verification_status") or "verified").strip().lower()
+    if status not in ("verified", "rejected", "pending"):
+        return json_response(False, "Invalid status.", None, 400)
+    dp.verification_status = status
+    log_audit(g.current_user.id, "donor_verification", "donor_profile", dp.id, "", status, dp.business_name)
+    db.session.commit()
+    return json_response(True, f"Donor profile marked {status}.", dp.to_dict(include_private=True))
+
+
+@api.route("/admin/users", methods=["GET"])
+@auth_required("admin")
+def admin_list_users():
+    users = User.query.order_by(User.created_at.desc()).all()
+    return json_response(True, "Users loaded.", [u.to_dict(include_private=True) for u in users])
+
+
+@api.route("/admin/users/<int:user_id>/suspend", methods=["PATCH"])
+@auth_required("admin")
+def admin_toggle_suspend(user_id: int):
+    u = db.session.get(User, user_id)
+    if not u:
+        return json_response(False, "User not found.", None, 404)
+    if u.id == g.current_user.id:
+        return json_response(False, "Cannot suspend your own admin account.", None, 400)
+    payload = request.get_json(silent=True) or {}
+    u.is_suspended = bool(payload.get("is_suspended", not u.is_suspended))
+    log_audit(g.current_user.id, "user_suspension", "user", u.id, "", "suspended" if u.is_suspended else "active", u.email)
+    db.session.commit()
+    return json_response(True, "User suspension status updated.", u.to_dict(include_private=True))
+
+
+@api.route("/admin/audit-logs", methods=["GET"])
+@auth_required("admin")
+def admin_audit_logs():
+    logs = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(50).all()
+    return json_response(True, "Audit logs loaded.", [a.to_dict() for a in logs])
 
 
 @api.route("/admin/summary", methods=["GET"])
 def admin_summary():
-    total_servings = db.session.query(
-        db.func.coalesce(db.func.sum(Donation.servings), 0)
-    ).scalar()
+    total_servings = db.session.query(db.func.coalesce(db.func.sum(Donation.servings), 0)).scalar()
     completed_servings = (
         db.session.query(db.func.coalesce(db.func.sum(Donation.servings), 0))
         .filter(Donation.status == "Completed")
         .scalar()
     )
-    return _json_response(
+    categories: Dict[str, int] = {}
+    for d in Donation.query.all():
+        categories[d.category] = categories.get(d.category, 0) + 1
+
+    return json_response(
         True,
         "Platform summary loaded.",
         {
@@ -400,19 +835,15 @@ def admin_summary():
             ).count(),
             "completed_donations": Donation.query.filter_by(status="Completed").count(),
             "pending_requests": DonationRequest.query.filter_by(status="Pending").count(),
+            "open_complaints": Complaint.query.filter_by(status="Open").count(),
             "total_servings": int(total_servings or 0),
             "completed_servings": int(completed_servings or 0),
-            "collections": Collection.query.count(),
+            "pickups": PickupAssignment.query.count(),
+            "distributions": DistributionRecord.query.count(),
             "workflow_events": WorkflowEvent.query.count(),
+            "category_breakdown": categories,
         },
     )
-
-
-@api.route("/collections", methods=["GET"])
-@auth_required()
-def list_collections():
-    items = Collection.query.order_by(Collection.scheduled_at.desc()).all()
-    return _json_response(True, "Collections loaded.", [c.to_dict() for c in items])
 
 
 @api.route("/notifications", methods=["GET"])
@@ -421,41 +852,40 @@ def get_notifications():
     notes = (
         Notification.query.filter_by(user_id=g.current_user.id)
         .order_by(Notification.created_at.desc())
-        .limit(20)
+        .limit(25)
         .all()
     )
-    return _json_response(True, "Notifications loaded.", [n.to_dict() for n in notes])
+    return json_response(True, "Notifications loaded.", [n.to_dict() for n in notes])
 
 
 @api.route("/notifications/read", methods=["POST"])
 @auth_required()
 def mark_notifications_read():
-    Notification.query.filter_by(user_id=g.current_user.id, is_read=False).update(
-        {"is_read": True}
-    )
+    Notification.query.filter_by(user_id=g.current_user.id, is_read=False).update({"is_read": True})
     db.session.commit()
-    return _json_response(True, "Notifications marked as read.")
+    return json_response(True, "Notifications marked as read.")
 
 
 @api.route("/automation/events", methods=["GET"])
 def automation_events():
-    events = WorkflowEvent.query.order_by(WorkflowEvent.created_at.desc()).limit(20).all()
-    return _json_response(True, "Workflow events loaded.", [e.to_dict() for e in events])
+    events = WorkflowEvent.query.order_by(WorkflowEvent.created_at.desc()).limit(25).all()
+    return json_response(True, "Workflow events loaded.", [e.to_dict() for e in events])
 
 
 @api.route("/automation/run-expiry-check", methods=["POST"])
+@auth_required("admin")
 def trigger_expiry_check():
-    result = process_n8n_inbound_action("expire_overdue_donations", {"source": "manual-dashboard"})
-    return _json_response(True, "Expiry automation check executed.", result)
+    result = process_n8n_inbound_action("expire_overdue_donations", {"source": "admin-dashboard"})
+    return json_response(True, "Expiry check executed.", result)
 
 
 @api.route("/webhooks/n8n", methods=["POST"])
 def n8n_inbound_webhook():
-    expected_secret = current_app.config.get("N8N_WEBHOOK_SECRET", "foodbridge-n8n-secret")
-    provided_secret = request.headers.get("X-FoodBridge-Secret", "")
-    if expected_secret and provided_secret != expected_secret:
-        return _json_response(False, "Invalid n8n webhook secret.", None, 403)
+    expected = current_app.config.get("N8N_WEBHOOK_SECRET", "foodbridge-n8n-secret")
+    provided = request.headers.get("X-FoodBridge-Secret", "")
+    if expected and provided != expected:
+        return json_response(False, "Invalid n8n webhook secret.", None, 403)
     payload = request.get_json(silent=True) or {}
     action = (payload.get("action") or "expire_overdue_donations").strip()
     result = process_n8n_inbound_action(action, payload.get("data") or {})
-    return _json_response(True, "n8n webhook processed.", result)
+    return json_response(True, "n8n webhook processed.", result)

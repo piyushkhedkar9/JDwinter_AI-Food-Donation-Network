@@ -1,154 +1,159 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FoodBridge | AI Food Donation &amp; Distribution Network</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}FoodBridge | Enterprise Food Rescue &amp; Distribution{% endblock %}
 
-<header>
-    <nav>
-        <a href="/" class="brand">FoodBridge</a>
-        <div class="nav-links">
-            <a href="/" class="active">Home</a>
-            <a href="/donations">Donations</a>
-            <a href="/dashboard">Dashboard &amp; AI</a>
-        </div>
-        <div class="nav-auth">
-            <span id="navUserBadge" class="user-pill hidden"></span>
-            <button id="openAuthBtn" class="btn-outline btn-sm" onclick="openAuthModal()">Sign In / Register</button>
-            <button id="logoutBtn" class="btn-outline btn-sm hidden" onclick="logoutUser()">Logout</button>
-        </div>
-    </nav>
-</header>
-
-<section class="hero">
-    <div class="hero-content">
-        <h1>Share Surplus Food.<br><span>Deliver With AI Precision.</span></h1>
-        <p>
-            FoodBridge connects restaurants, caterers, and event donors with verified NGOs and
-            volunteers using Retrieval-Augmented Generation (RAG) safety guidance, explainable
-            NGO matching, n8n workflow automation, and MCP agent tooling.
-        </p>
-        <div class="hero-actions">
-            <a href="/donations" class="btn">Browse &amp; Donate Food</a>
-            <a href="/dashboard" class="btn btn-secondary">Open AI &amp; Automation Dashboard</a>
+{% block content %}
+<section class="py-5 bg-white border-bottom">
+    <div class="container py-3">
+        <div class="row align-items-center g-4">
+            <div class="col-lg-7">
+                <span class="badge text-bg-success-subtle text-success border border-success-subtle mb-3">
+                    JD Winter School — Activity 1 Full-Stack &amp; AI Platform
+                </span>
+                <h1 class="display-5 fw-bold mb-3" style="color: var(--fb-navy);">
+                    Coordinated Surplus Food Rescue for Restaurants, NGOs &amp; Volunteers
+                </h1>
+                <p class="lead text-secondary mb-4">
+                    FoodBridge unifies surplus donation publishing, geospatial NGO matching,
+                    volunteer pickup verification, RAG safety retrieval, MCP agent tooling,
+                    and n8n workflow automation on a single verified backend.
+                </p>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="/donations" class="btn btn-fb px-4 py-2">Explore Active Donations</a>
+                    <a href="/register" class="btn btn-outline-fb px-4 py-2">Create Account</a>
+                    <a href="/login" class="btn btn-outline-secondary px-4 py-2">Role Demo Sign-In</a>
+                </div>
+            </div>
+            <div class="col-lg-5">
+                <div class="saas-card p-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="fw-semibold small text-secondary">LIVE NETWORK MAP</span>
+                        <span class="badge text-bg-light border">OpenStreetMap + Leaflet</span>
+                    </div>
+                    <div id="landingMap" class="map-box" style="height: 280px;"></div>
+                </div>
+            </div>
         </div>
     </div>
 </section>
 
-<section class="section">
-    <h2 class="section-title">Live Platform Impact</h2>
-    <p class="section-subtitle">Real-time operational metrics stored in SQLite via Flask REST APIs.</p>
-    <div class="stats-grid" id="homeStatsGrid">
-        <div class="card">
-            <div class="kpi-value" id="kpiActiveDonations">-</div>
-            <div class="kpi-label">Active Donations</div>
-        </div>
-        <div class="card">
-            <div class="kpi-value" id="kpiVerifiedNgos">-</div>
-            <div class="kpi-label">Verified NGOs</div>
-        </div>
-        <div class="card">
-            <div class="kpi-value" id="kpiTotalServings">-</div>
-            <div class="kpi-label">Total Servings Listed</div>
-        </div>
-        <div class="card">
-            <div class="kpi-value" id="kpiWorkflowEvents">-</div>
-            <div class="kpi-label">n8n Automation Events</div>
-        </div>
-    </div>
-</section>
-
-<section class="section" style="background: #edf5ef;">
-    <h2 class="section-title">Architecture &amp; AI Capabilities</h2>
-    <p class="section-subtitle">Built as an end-to-end Full-Stack SaaS app with practical AI and workflow automation.</p>
-    <div class="cards">
-        <div class="card">
-            <h3>RAG Food Safety Copilot</h3>
-            <p>TF-IDF vector retrieval over food storage, shelf-life, and live database inventory to guide donors and NGOs with source citations.</p>
-        </div>
-        <div class="card">
-            <h3>Explainable NGO Matching</h3>
-            <p>Weighted 0–100 scoring across distance (30%), urgency (25%), capacity (20%), food need fit (15%), and NGO verification (10%).</p>
-        </div>
-        <div class="card">
-            <h3>n8n Workflow Automation</h3>
-            <p>Outbound webhook triggers on donation lifecycle events plus scheduled inbound expiry monitoring via <code>/api/webhooks/n8n</code>.</p>
-        </div>
-        <div class="card">
-            <h3>MCP Agent Server</h3>
-            <p>JSON-RPC 2.0 stdio MCP server exposing live donation search, smart matching, and RAG tools to AI agents like OpenClaw.</p>
+<section class="py-4">
+    <div class="container">
+        <div class="row g-3" id="landingKpis">
+            <div class="col-md-3 col-6">
+                <div class="kpi-card">
+                    <div class="kpi-title">Active Donations</div>
+                    <div class="kpi-number" id="kpiActive">-</div>
+                </div>
+            </div>
+            <div class="col-md-3 col-6">
+                <div class="kpi-card">
+                    <div class="kpi-title">Verified NGOs</div>
+                    <div class="kpi-number" id="kpiNgos">-</div>
+                </div>
+            </div>
+            <div class="col-md-3 col-6">
+                <div class="kpi-card">
+                    <div class="kpi-title">Total Servings Listed</div>
+                    <div class="kpi-number" id="kpiServings">-</div>
+                </div>
+            </div>
+            <div class="col-md-3 col-6">
+                <div class="kpi-card">
+                    <div class="kpi-title">Completed Deliveries</div>
+                    <div class="kpi-number" id="kpiCompleted">-</div>
+                </div>
+            </div>
         </div>
     </div>
 </section>
 
-<footer>
-    <p><strong>FoodBridge</strong> — AI-Based Smart Food Donation &amp; Distribution Network | JD Winter School</p>
-    <p>Note: AI assists categorization and guidance only; donors and receivers remain responsible for food inspection.</p>
+<section class="py-4">
+    <div class="container">
+        <h2 class="h4 fw-bold mb-3">Four Role-Specific Portals</h2>
+        <div class="row g-3">
+            <div class="col-md-6 col-lg-3">
+                <div class="saas-card p-3 h-100 d-flex flex-column justify-content-between">
+                    <div>
+                        <h3 class="h6 fw-bold mb-2">Donor &amp; Restaurant Portal</h3>
+                        <p class="small text-secondary">Publish surplus batches with AI category suggestions, image upload, geolocation, and single-winner request approval.</p>
+                    </div>
+                    <a href="/dashboard/donor" class="btn btn-sm btn-outline-fb mt-2">Open Donor Portal</a>
+                </div>
+            </div>
+            <div class="col-md-6 col-lg-3">
+                <div class="saas-card p-3 h-100 d-flex flex-column justify-content-between">
+                    <div>
+                        <h3 class="h6 fw-bold mb-2">NGO / Receiver Portal</h3>
+                        <p class="small text-secondary">Discover nearby food on an interactive map, view AI Matching Agent scores, manage beneficiaries, and log distributions.</p>
+                    </div>
+                    <a href="/dashboard/ngo" class="btn btn-sm btn-outline-fb mt-2">Open NGO Portal</a>
+                </div>
+            </div>
+            <div class="col-md-6 col-lg-3">
+                <div class="saas-card p-3 h-100 d-flex flex-column justify-content-between">
+                    <div>
+                        <h3 class="h6 fw-bold mb-2">Volunteer Dispatch Portal</h3>
+                        <p class="small text-secondary">Claim pickup assignments, view donor-to-NGO routes, verify 6-character pickup codes, and confirm deliveries.</p>
+                    </div>
+                    <a href="/dashboard/volunteer" class="btn btn-sm btn-outline-fb mt-2">Open Volunteer Portal</a>
+                </div>
+            </div>
+            <div class="col-md-6 col-lg-3">
+                <div class="saas-card p-3 h-100 d-flex flex-column justify-content-between">
+                    <div>
+                        <h3 class="h6 fw-bold mb-2">Admin &amp; AI Governance</h3>
+                        <p class="small text-secondary">Verify organizations, resolve complaints, inspect audit &amp; n8n logs, query OpenClaw, and export AI Usage Logs.</p>
+                    </div>
+                    <a href="/dashboard/admin" class="btn btn-sm btn-outline-fb mt-2">Open Admin Portal</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<footer class="py-4 mt-4 bg-white border-top">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center small text-secondary">
+        <span>FoodBridge — AI-Based Smart Food Donation &amp; Distribution Network</span>
+        <span>REST API v1 | PostgreSQL &amp; SQLite | RAG, MCP, OpenClaw &amp; n8n</span>
+    </div>
 </footer>
+{% endblock %}
 
-<div id="authModal" class="modal-backdrop hidden">
-    <div class="modal">
-        <div class="modal-header">
-            <h3 id="authModalTitle">Sign In to FoodBridge</h3>
-            <button class="btn-secondary btn-sm" onclick="closeAuthModal()">Close</button>
-        </div>
-        <div id="authAlert"></div>
-        <div style="margin-bottom: 12px;">
-            <strong style="font-size: 12px; color: var(--muted);">Quick Demo Login:</strong>
-            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;">
-                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('donor@foodbridge.demo', 'demo1234')">Donor</button>
-                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('ngo@foodbridge.demo', 'demo1234')">NGO</button>
-                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('volunteer@foodbridge.demo', 'demo1234')">Volunteer</button>
-                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('admin@foodbridge.demo', 'admin1234')">Admin</button>
-            </div>
-        </div>
-        <form id="authForm" onsubmit="submitAuthForm(event)">
-            <div id="registerFields" class="hidden">
-                <div class="form-group">
-                    <label>Full Name / Organization</label>
-                    <input type="text" id="authName" placeholder="e.g. Hope Kitchen">
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Role</label>
-                        <select id="authRole">
-                            <option value="donor">Donor</option>
-                            <option value="ngo">NGO / Receiver</option>
-                            <option value="volunteer">Volunteer</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>City</label>
-                        <input type="text" id="authCity" value="Nagpur">
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label>Address</label>
-                    <input type="text" id="authAddress" placeholder="Locality and street">
-                </div>
-            </div>
-            <div class="form-group">
-                <label>Email</label>
-                <input type="email" id="authEmail" required placeholder="you@example.com">
-            </div>
-            <div class="form-group">
-                <label>Password</label>
-                <input type="password" id="authPassword" required minlength="6" placeholder="Minimum 6 characters">
-            </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-                <button type="button" class="btn-secondary btn-sm" onclick="toggleAuthMode()" id="toggleAuthBtn">
-                    Need an account? Register
-                </button>
-                <button type="submit" id="authSubmitBtn">Sign In</button>
-            </div>
-        </form>
-    </div>
-</div>
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+    const res = await fbApi("/api/v1/admin/summary");
+    if (res.ok && res.body.success) {
+        const d = res.body.data;
+        document.getElementById("kpiActive").textContent = d.active_donations;
+        document.getElementById("kpiNgos").textContent = d.verified_ngos;
+        document.getElementById("kpiServings").textContent = d.total_servings;
+        document.getElementById("kpiCompleted").textContent = d.completed_donations;
+    }
 
-<script src="{{ url_for('static', filename='js/app.js') }}"></script>
-</body>
-</html>
+    const map = L.map("landingMap").setView([21.1458, 79.0882], 12);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+
+    const donRes = await fbApi("/api/v1/donations");
+    if (donRes.ok && donRes.body.success) {
+        (donRes.body.data || []).forEach(d => {
+            if (d.latitude && d.longitude) {
+                L.marker([d.latitude, d.longitude]).addTo(map)
+                    .bindPopup(`<strong>${fbEsc(d.title)}</strong><br>${d.servings} servings (${fbEsc(d.status)})`);
+            }
+        });
+    }
+    const ngoRes = await fbApi("/api/v1/ngos");
+    if (ngoRes.ok && ngoRes.body.success) {
+        (ngoRes.body.data || []).forEach(n => {
+            if (n.latitude && n.longitude) {
+                L.circleMarker([n.latitude, n.longitude], { color: "#15803d", radius: 7 }).addTo(map)
+                    .bindPopup(`<strong>NGO: ${fbEsc(n.organization_name)}</strong><br>Capacity: ${n.capacity_servings}`);
+            }
+        });
+    }
+});
+</script>
+{% endblock %}

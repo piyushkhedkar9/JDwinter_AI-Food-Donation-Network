@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block title %}Donor Dashboard | FoodBridge{% endblock %}
+
+{% block content %}
+<div class="dashboard-shell">
+    <aside class="sidebar">
+        <div class="sidebar-heading">Donor / Restaurant</div>
+        <button class="sidebar-link active" onclick="fbSwitchTab('secOverview', this)"><i data-lucide="layout-dashboard" width="16"></i> Overview &amp; Analytics</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('secCreate', this)"><i data-lucide="plus-circle" width="16"></i> Create Donation</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('secMyDonations', this)"><i data-lucide="package" width="16"></i> My Donations</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('secRequests', this)"><i data-lucide="inbox" width="16"></i> NGO Requests</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('secPickups', this)"><i data-lucide="truck" width="16"></i> Pickup Schedule</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('secNotifications', this)"><i data-lucide="bell" width="16"></i> Notifications</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('secProfile', this)"><i data-lucide="user-cog" width="16"></i> Profile &amp; Security</button>
+    </aside>
+
+    <main class="main-workspace">
+        <div id="donorAuthGate" class="alert alert-warning d-none">
+            Please <a href="/login">sign in as a Donor (Restaurant/Caterer/Individual)</a> to manage your donations.
+        </div>
+
+        <!-- Overview -->
+        <section id="secOverview" class="dash-section">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h1 class="h4 fw-bold mb-0">Donor &amp; Restaurant Dashboard</h1>
+                <button class="btn btn-sm btn-fb" onclick="loadDonorDashboard()">Refresh</button>
+            </div>
+            <div class="row g-3 mb-4">
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Total Listings</div><div class="kpi-number" id="dKpiTotal">0</div></div></div>
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Active Listings</div><div class="kpi-number" id="dKpiActive">0</div></div></div>
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Pending Requests</div><div class="kpi-number" id="dKpiReq">0</div></div></div>
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Servings Rescued</div><div class="kpi-number" id="dKpiServings">0</div></div></div>
+            </div>
+            <div class="saas-card p-3">
+                <h2 class="h6 fw-bold mb-3">Donations by Category</h2>
+                <canvas id="donorChart" height="90"></canvas>
+            </div>
+        </section>
+
+        <!-- Create Donation -->
+        <section id="secCreate" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">Publish Surplus Food Donation</h2>
+            <div id="createAlert"></div>
+            <div class="row g-3">
+                <div class="col-lg-7">
+                    <form id="donorCreateForm" class="saas-card p-3" onsubmit="submitDonorDonation(event)">
+                        <div class="row g-3">
+                            <div class="col-md-8">
+                                <label class="form-label small fw-semibold">Food Title *</label>
+                                <input type="text" id="cTitle" class="form-control" required placeholder="e.g. Fresh Paneer Biryani &amp; Raita">
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                <button type="button" class="btn btn-outline-fb w-100" onclick="donorAiSuggest()">AI Suggest</button>
+                            </div>
+                            <div class="col-12 d-none" id="cAiBox"></div>
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold">Description</label>
+                                <textarea id="cDesc" class="form-control" rows="2"></textarea>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Category *</label>
+                                <select id="cCat" class="form-select">
+                                    <option value="Cooked Meals">Cooked Meals</option>
+                                    <option value="Bakery">Bakery</option>
+                                    <option value="Fruits">Fruits</option>
+                                    <option value="Vegetables">Vegetables</option>
+                                    <option value="Dairy & Beverages">Dairy &amp; Beverages</option>
+                                    <option value="Packaged Food">Packaged Food</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Quantity *</label>
+                                <input type="number" id="cQty" class="form-control" value="30" min="1" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Unit *</label>
+                                <input type="text" id="cUnit" class="form-control" value="packets" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Servings *</label>
+                                <input type="number" id="cServings" class="form-control" value="30" min="1" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Expiry Window (hrs) *</label>
+                                <input type="number" id="cExpiry" class="form-control" value="4" min="1" max="168" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Allergens</label>
+                                <input type="text" id="cAllergen" class="form-control" value="None declared">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Storage Condition</label>
+                                <input type="text" id="cStorage" class="form-control" value="Kept covered in clean containers">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Food Image (PNG/JPG/WEBP, max 5MB)</label>
+                                <input type="file" id="cImage" class="form-control" accept=".png,.jpg,.jpeg,.webp">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Pickup Address *</label>
+                                <input type="text" id="cAddress" class="form-control" required placeholder="Street &amp; locality">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">City *</label>
+                                <input type="text" id="cCity" class="form-control" value="Nagpur" required>
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-semibold">Latitude</label>
+                                <input type="number" step="any" id="cLat" class="form-control" value="21.1425">
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-semibold">Longitude</label>
+                                <input type="number" step="any" id="cLng" class="form-control" value="79.0607">
+                            </div>
+                            <div class="col-md-2 d-flex align-items-end">
+                                <button type="button" class="btn btn-outline-secondary w-100" onclick="detectGeo('cLat','cLng')">GPS</button>
+                            </div>
+                            <div class="col-12">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="cSafety" checked required>
+                                    <label class="form-check-label small" for="cSafety">
+                                        I confirm this food was handled hygienically and is suitable for donation.
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12">
+                                <button type="submit" class="btn btn-fb w-100">Publish Food Donation</button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="col-lg-5">
+                    <div class="saas-card p-3">
+                        <div class="small fw-semibold text-secondary mb-2">Click Map to Set Pickup Coordinates</div>
+                        <div id="donorPickMap" class="map-box"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- My Donations -->
+        <section id="secMyDonations" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">My Donations &amp; AI Match Recommendations</h2>
+            <div id="myDonationsAlert"></div>
+            <div class="saas-card p-3 table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr><th>Title</th><th>Category</th><th>Qty / Servings</th><th>Status</th><th>Expires</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody id="donorDonationsTable"></tbody>
+                </table>
+            </div>
+            <div id="donorMatchModalBox" class="saas-card p-3 mt-3 d-none"></div>
+        </section>
+
+        <!-- NGO Requests -->
+        <section id="secRequests" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">Incoming NGO Requests</h2>
+            <div id="donorReqAlert"></div>
+            <div class="saas-card p-3 table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr><th>Donation</th><th>NGO</th><th>Qty</th><th>ETA</th><th>Status</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody id="donorReqTable"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Pickups -->
+        <section id="secPickups" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">Scheduled Pickups &amp; Handover Codes</h2>
+            <div class="saas-card p-3 table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr><th>Donation</th><th>NGO</th><th>Volunteer</th><th>Pickup Code</th><th>Status</th></tr>
+                    </thead>
+                    <tbody id="donorPickupsTable"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Notifications -->
+        <section id="secNotifications" class="dash-section d-none">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h5 fw-bold mb-0">Notifications</h2>
+                <button class="btn btn-sm btn-outline-secondary" onclick="markDonorNotesRead()">Mark All Read</button>
+            </div>
+            <div class="saas-card p-3" id="donorNotesBox"></div>
+        </section>
+
+        <!-- Profile & Security -->
+        <section id="secProfile" class="dash-section d-none">
+            <h2 class="h5 fw-bold mb-3">Donor Profile &amp; Password Security</h2>
+            <div id="donorProfAlert"></div>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <form class="saas-card p-3" onsubmit="saveDonorProfile(event)">
+                        <h3 class="h6 fw-bold mb-3">Organization / Kitchen Details</h3>
+                        <div class="mb-2"><label class="form-label small">Contact Name</label><input id="pName" class="form-control form-control-sm"></div>
+                        <div class="mb-2"><label class="form-label small">Phone</label><input id="pPhone" class="form-control form-control-sm"></div>
+                        <div class="mb-2"><label class="form-label small">Business / Restaurant Name</label><input id="pBiz" class="form-control form-control-sm"></div>
+                        <div class="mb-2"><label class="form-label small">Donor Type</label>
+                            <select id="pType" class="form-select form-select-sm">
+                                <option>Restaurant</option><option>Hotel</option><option>Caterer</option><option>Event Organizer</option><option>Individual</option>
+                            </select>
+                        </div>
+                        <div class="mb-2"><label class="form-label small">Address</label><input id="pAddr" class="form-control form-control-sm"></div>
+                        <div class="mb-3"><label class="form-label small">City</label><input id="pCity" class="form-control form-control-sm"></div>
+                        <button class="btn btn-sm btn-fb" type="submit">Save Profile</button>
+                    </form>
+                </div>
+                <div class="col-md-6">
+                    <div class="saas-card p-3">
+                        <h3 class="h6 fw-bold mb-3">Change Password</h3>
+                        <div id="donorPwAlert"></div>
+                        <div class="mb-2"><label class="form-label small">Current Password</label><input type="password" id="dCurPw" class="form-control form-control-sm"></div>
+                        <div class="mb-3"><label class="form-label small">New Password (8+ chars, letters &amp; numbers)</label><input type="password" id="dNewPw" class="form-control form-control-sm"></div>
+                        <button class="btn btn-sm btn-outline-fb" onclick="fbChangePassword('dCurPw','dNewPw','donorPwAlert')">Update Password</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/donor.js') }}"></script>
+{% endblock %}

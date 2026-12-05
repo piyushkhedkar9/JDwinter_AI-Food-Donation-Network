@@ -1,16 +1,38 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: foodbridge-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-foodbridge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-foodbridge_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-foodbridge}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U foodbridge"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   foodbridge-web:
     build: .
     container_name: foodbridge-web
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "5000:5000"
     environment:
       - SECRET_KEY=${SECRET_KEY:-foodbridge-docker-secret}
+      - DATABASE_URL=postgresql://foodbridge:foodbridge_pass@postgres:5432/foodbridge
       - N8N_WEBHOOK_URL=http://n8n:5678/webhook/foodbridge-events
       - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-foodbridge-n8n-secret}
       - LLM_API_KEY=${LLM_API_KEY:-}
     volumes:
-      - foodbridge_data:/app/instance
+      - foodbridge_uploads:/app/uploads
+      - foodbridge_instance:/app/instance
 
   n8n:
     image: n8nio/n8n:latest
@@ -25,5 +47,7 @@ services:
       - ./n8n:/data/workflows:ro
 
 volumes:
-  foodbridge_data:
+  pg_data:
+  foodbridge_uploads:
+  foodbridge_instance:
   n8n_data:

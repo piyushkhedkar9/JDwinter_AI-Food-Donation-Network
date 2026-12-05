@@ -1,37 +1,46 @@
 # FoodBridge — AI-Based Smart Food Donation & Distribution Network
 
-Full-Stack Web/SaaS application built for **JD Winter School (Option A: Full-Stack)** combining surplus food rescue workflows with **RAG**, **n8n automation**, **MCP agent integration**, **SQLAlchemy**, **automated testing**, **Docker**, and **GitHub Actions CI/CD**.
+Enterprise full-stack surplus food rescue platform built for **JD Winter School Activity 1**.
 
-## Key Features
-- **Role-Based Auth (RBAC):** Donor, Verified NGO/Receiver, Volunteer, and Admin roles with password hashing (`werkzeug.security`) and session + Bearer token auth (`itsdangerous`).
-- **Donation Lifecycle & Single-Winner Lock:** `Available -> Requested -> Accepted -> Pickup Scheduled -> Collected -> Completed` (plus `Cancelled` / `Expired`) with audit `StatusHistory` and pickup code verification.
-- **RAG Food Safety & Copilot (`app/services/ai_service.py`):** TF-IDF vector retriever over food safety/shelf-life rules and live SQLite records, with optional LLM API enhancement (`LLM_API_KEY`) and deterministic grounded fallback.
-- **Explainable Smart NGO Matching (`app/services/matching_service.py`):** 0–100 weighted scoring across distance (30%), urgency (25%), capacity (20%), food need alignment (15%), and verification (10%).
-- **n8n Workflow Automation (`app/services/automation_service.py`, `n8n/foodbridge_donation_workflow.json`):** Outbound lifecycle webhook events logged in `WorkflowEvent`, plus inbound `/api/webhooks/n8n` endpoint for automated expiry sweeps.
-- **MCP Server (`mcp_server.py`):** JSON-RPC 2.0 stdio MCP server exposing `list_available_donations`, `match_ngos_for_donation`, `rag_food_safety_query`, and `suggest_food_category`.
+## Architecture Overview
+- **Frontend:** HTML5, CSS3, Bootstrap 5, Chart.js, Leaflet + OpenStreetMap, Lucide Icons, modular Vanilla JavaScript (`core.js`, `donor.js`, `ngo.js`, `volunteer.js`, `admin.js`).
+- **Four Dedicated Portals:**
+  - `/dashboard/donor` — Restaurants, Hotels, Caterers, Event Organizers & Individual Donors
+  - `/dashboard/ngo` — Verified NGOs, Interactive Map, AI Recommendations, Beneficiaries & Distributions
+  - `/dashboard/volunteer` — Pickup Assignments, Route Map, Pickup Code Verification & Delivery Confirmation
+  - `/dashboard/admin` — User & Organization Verification, Complaints, Audit Logs, OpenClaw, n8n Monitor & AI Usage Log
+- **Backend & Database:** Python Flask REST API (`/api/v1/`), SQLAlchemy ORM, Flask-Migrate, PostgreSQL (primary via `DATABASE_URL` / Docker Compose) & SQLite (local dev/testing).
+- **Mandatory AI & Automation Stack:**
+  - **RAG + Vector DB (`vector_db_service.py`, `rag_service.py`):** Document chunking, TF-IDF vector indexing, similarity search with metadata filters, grounded LLM/synthesizer answers with citations.
+  - **LLM Service (`llm_service.py`):** Configurable LLM API integration for food classification, descriptions, and RAG Q&A with business-rule validation.
+  - **Controlled AI Matching Agent (`matching_agent.py`):** Haversine geolocation distance, urgency, capacity, food needs, and verification scoring.
+  - **OpenClaw (`openclaw_service.py`):** Role-scoped tool orchestration with strict allowlists.
+  - **MCP Server (`mcp_server.py`):** Stdio JSON-RPC 2.0 server exposing 6 read-only/role-checked FoodBridge tools.
+  - **n8n Automation (`automation_service.py`, `n8n/foodbridge_donation_workflow.json`):** 7 automated event workflows + secret-authenticated inbound webhook.
 
-## Quick Start (Local)
+## Installation & Execution (Windows / VS Code)
 ```bat
 cd /d d:\JDwinterschoolprj
 pip install -r requirements.txt
 python run.py
 ```
-Open `http://127.0.0.1:5000`.
+Open `http://127.0.0.1:5000` in your browser.
 
-### Demo Accounts (Auto-seeded on first run)
-- **Donor:** `donor@foodbridge.demo` / `demo1234`
-- **Verified NGO:** `ngo@foodbridge.demo` / `demo1234`
-- **Volunteer:** `volunteer@foodbridge.demo` / `demo1234`
-- **Admin:** `admin@foodbridge.demo` / `admin1234`
+### Demo Accounts (Seeded on First Run)
+- **Donor (Restaurant):** `donor@foodbridge.demo` / `Donor@123`
+- **Verified NGO:** `ngo@foodbridge.demo` / `Ngo@1234`
+- **Volunteer:** `volunteer@foodbridge.demo` / `Vol@1234`
+- **Admin:** `admin@foodbridge.demo` / `Admin@123`
 
-## Running Tests
+## Running Automated Tests (Pytest)
 ```bat
-python -m unittest discover -s tests -v
+python -m pytest -v
 ```
 
-## Running with Docker & n8n
+## Docker Deployment (PostgreSQL + Flask + n8n)
 ```bat
 docker compose up --build
 ```
-- FoodBridge Web: `http://localhost:5000`
-- n8n Workflow Editor: `http://localhost:5678` (import `n8n/foodbridge_donation_workflow.json`)
+- Web App: `http://localhost:5000`
+- n8n Editor: `http://localhost:5678`
+- PostgreSQL: `localhost:5432`

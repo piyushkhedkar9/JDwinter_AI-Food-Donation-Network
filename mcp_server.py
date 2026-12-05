@@ -1,99 +1,135 @@
-"""FoodBridge MCP (Model Context Protocol) stdio server for AI agents (e.g., OpenClaw)."""
+"""FoodBridge MCP (Model Context Protocol) stdio server with role-scoped read-only tools."""
 
 import json
 import sys
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from app import create_app
-from app.models import Donation, Organization
-from app.services.ai_service import query_rag_assistant, suggest_food_metadata
-from app.services.matching_service import match_ngos
+_flask_app = None
 
-flask_app = create_app()
+
+def _get_app():
+    global _flask_app
+    if _flask_app is None:
+        from app import create_app
+
+        _flask_app = create_app()
+    return _flask_app
+
 
 TOOLS = [
     {
-        "name": "list_available_donations",
-        "description": "List active surplus food donations from the FoodBridge database.",
+        "name": "get_available_donations",
+        "description": "Read-only list of available food donations.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "category": {"type": "string", "description": "Optional food category filter"},
-                "city": {"type": "string", "description": "Optional city filter"},
+                "category": {"type": "string"},
+                "city": {"type": "string"},
             },
         },
     },
     {
-        "name": "match_ngos_for_donation",
-        "description": "Rank verified NGOs for a given donation ID using FoodBridge smart matching.",
+        "name": "get_nearby_ngos",
+        "description": "Read-only list of verified NGOs ranked for a donation ID.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"donation_id": {"type": "integer"}},
+            "required": ["donation_id"],
+        },
+    },
+    {
+        "name": "get_donation_details",
+        "description": "Read-only details for a specific donation (private contact masked).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"donation_id": {"type": "integer"}},
+            "required": ["donation_id"],
+        },
+    },
+    {
+        "name": "get_donation_requests",
+        "description": "Read-only list of requests for a donation (requires donor or admin role).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "donation_id": {"type": "integer", "description": "Donation ID to match"},
+                "donation_id": {"type": "integer"},
+                "role": {"type": "string"},
             },
             "required": ["donation_id"],
         },
     },
     {
-        "name": "rag_food_safety_query",
-        "description": "Query FoodBridge RAG knowledge base and live DB for safety, policy, or listing answers.",
+        "name": "get_platform_statistics",
+        "description": "Read-only platform summary counts (requires admin role).",
         "inputSchema": {
             "type": "object",
-            "properties": {
-                "question": {"type": "string", "description": "Natural-language question"},
-            },
-            "required": ["question"],
+            "properties": {"role": {"type": "string"}},
         },
     },
     {
-        "name": "suggest_food_category",
-        "description": "Suggest food category, shelf-life hours, and storage guidance from a food title/description.",
+        "name": "search_food_guidelines",
+        "description": "Search FoodBridge food safety and policy knowledge via RAG.",
         "inputSchema": {
             "type": "object",
-            "properties": {
-                "title": {"type": "string"},
-                "description": {"type": "string"},
-            },
-            "required": ["title"],
+            "properties": {"question": {"type": "string"}},
+            "required": ["question"],
         },
     },
 ]
 
 
-def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-    with flask_app.app_context():
-        if name == "list_available_donations":
-            query = Donation.query.filter(Donation.status.in_(["Available", "Requested"]))
-            if arguments.get("category"):
-                query = query.filter_by(category=arguments["category"])
-            if arguments.get("city"):
-                query = query.filter(Donation.city.ilike(f"%{arguments['city']}%"))
-            items = [d.to_dict(include_contact=False) for d in query.all()]
-            return {"count": len(items), "donations": items}
+def _call_tool(name: str, arguments: Dict[str, Any], app_override: Optional[Any] = None) -> Dict[str, Any]:
+    app = app_override or _get_app()
+    from app.models import Donation, DonationRequest, Organization, User
+    from app.services.matching_agent import recommend_ngos_for_donation
+    from app.services.rag_service import query_rag
 
-        if name == "match_ngos_for_donation":
-            donation_id = int(arguments["donation_id"])
-            donation = Donation.query.get(donation_id)
+    with app.app_context():
+        if name == "get_available_donations":
+            q = Donation.query.filter(Donation.status.in_(["Available", "Requested"]))
+            if arguments.get("category"):
+                q = q.filter_by(category=arguments["category"])
+            if arguments.get("city"):
+                q = q.filter(Donation.city.ilike(f"%{arguments['city']}%"))
+            return {"donations": [d.to_dict(include_contact=False) for d in q.all()]}
+
+        if name == "get_nearby_ngos":
+            donation = Donation.query.get(int(arguments["donation_id"]))
             if not donation:
-                return {"error": f"Donation {donation_id} not found"}
-            ngos = Organization.query.filter_by(verification_status="verified").all()
+                return {"error": "Donation not found"}
+            orgs = Organization.query.filter_by(verification_status="verified").all()
+            return {"matches": recommend_ngos_for_donation(donation, orgs)}
+
+        if name == "get_donation_details":
+            donation = Donation.query.get(int(arguments["donation_id"]))
+            if not donation:
+                return {"error": "Donation not found"}
+            return {"donation": donation.to_dict(include_contact=False)}
+
+        if name == "get_donation_requests":
+            role = (arguments.get("role") or "guest").lower()
+            if role not in ("donor", "admin"):
+                return {"error": "Authorization denied: donor or admin role required."}
+            reqs = DonationRequest.query.filter_by(donation_id=int(arguments["donation_id"])).all()
+            return {"requests": [r.to_dict() for r in reqs]}
+
+        if name == "get_platform_statistics":
+            role = (arguments.get("role") or "guest").lower()
+            if role != "admin":
+                return {"error": "Authorization denied: admin role required."}
             return {
-                "donation": donation.to_dict(include_contact=False),
-                "matches": match_ngos(donation, ngos),
+                "users": User.query.count(),
+                "donations": Donation.query.count(),
+                "verified_ngos": Organization.query.filter_by(verification_status="verified").count(),
             }
 
-        if name == "rag_food_safety_query":
-            return query_rag_assistant(arguments.get("question", ""))
-
-        if name == "suggest_food_category":
-            return suggest_food_metadata(
-                arguments.get("title", ""), arguments.get("description", "")
-            )
+        if name == "search_food_guidelines":
+            return query_rag(arguments.get("question", ""), log_interaction=False)
 
         return {"error": f"Unknown tool: {name}"}
 
 
-def handle_request(req: Dict[str, Any]) -> Dict[str, Any]:
+def handle_request(req: Dict[str, Any], app_override: Optional[Any] = None) -> Dict[str, Any]:
     method = req.get("method")
     req_id = req.get("id")
     params = req.get("params") or {}
@@ -105,29 +141,21 @@ def handle_request(req: Dict[str, Any]) -> Dict[str, Any]:
             "result": {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "foodbridge-mcp", "version": "1.0.0"},
+                "serverInfo": {"name": "foodbridge-mcp", "version": "2.0.0"},
             },
         }
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
     if method == "tools/call":
-        tool_name = params.get("name", "")
-        arguments = params.get("arguments") or {}
-        output = _call_tool(tool_name, arguments)
+        output = _call_tool(params.get("name", ""), params.get("arguments") or {}, app_override=app_override)
         return {
             "jsonrpc": "2.0",
             "id": req_id,
-            "result": {
-                "content": [{"type": "text", "text": json.dumps(output, indent=2)}],
-            },
+            "result": {"content": [{"type": "text", "text": json.dumps(output, indent=2)}]},
         }
     if req_id is None:
         return {}
-    return {
-        "jsonrpc": "2.0",
-        "id": req_id,
-        "error": {"code": -32601, "message": f"Method not found: {method}"},
-    }
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
 def main() -> None:

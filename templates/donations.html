@@ -1,207 +1,135 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Donations | FoodBridge</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}Food Marketplace | FoodBridge{% endblock %}
 
-<header>
-    <nav>
-        <a href="/" class="brand">FoodBridge</a>
-        <div class="nav-links">
-            <a href="/">Home</a>
-            <a href="/donations" class="active">Donations</a>
-            <a href="/dashboard">Dashboard &amp; AI</a>
-        </div>
-        <div class="nav-auth">
-            <span id="navUserBadge" class="user-pill hidden"></span>
-            <button id="openAuthBtn" class="btn-outline btn-sm" onclick="openAuthModal()">Sign In / Register</button>
-            <button id="logoutBtn" class="btn-outline btn-sm hidden" onclick="logoutUser()">Logout</button>
-        </div>
-    </nav>
-</header>
-
-<div class="container">
-    <div class="demo-bar">
-        <strong>Quick Demo Switcher:</strong>
-        <button class="btn-secondary btn-sm" onclick="quickDemoLogin('donor@foodbridge.demo', 'demo1234')">Login as Demo Donor</button>
-        <button class="btn-secondary btn-sm" onclick="quickDemoLogin('ngo@foodbridge.demo', 'demo1234')">Login as Verified NGO</button>
-        <button class="btn-secondary btn-sm" onclick="quickDemoLogin('admin@foodbridge.demo', 'admin1234')">Login as Admin</button>
-        <span id="roleHint" style="font-size: 13px; color: var(--muted);"></span>
-    </div>
-
-    <div class="split-grid">
-        <!-- Publish Donation Panel -->
-        <div class="card">
-            <h2 style="margin-bottom: 12px; color: var(--primary-dark);">Publish Surplus Food</h2>
-            <p style="font-size: 13px; color: var(--muted); margin-bottom: 16px;">
-                Sign in as a <strong>Donor</strong> or <strong>Admin</strong> to publish a listing. Use AI RAG Suggest for category &amp; storage advice.
-            </p>
-            <div id="donationFormAlert"></div>
-            <form id="createDonationForm" onsubmit="submitDonation(event)">
-                <div class="form-group">
-                    <label>Food Title *</label>
-                    <input type="text" id="donTitle" required placeholder="e.g. Fresh Veg Pulao &amp; Raita">
-                </div>
-                <div style="margin-bottom: 12px;">
-                    <button type="button" class="btn-secondary btn-sm" onclick="runAISuggest()">
-                        AI RAG Suggest Category &amp; Storage
-                    </button>
-                </div>
-                <div id="aiSuggestBox" class="ai-box hidden"></div>
-
-                <div class="form-group">
-                    <label>Description</label>
-                    <textarea id="donDesc" rows="2" placeholder="Preparation details and packaging"></textarea>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Category *</label>
-                        <select id="donCategory">
-                            <option value="Cooked Meals">Cooked Meals</option>
-                            <option value="Bakery">Bakery</option>
-                            <option value="Fruits">Fruits</option>
-                            <option value="Vegetables">Vegetables</option>
-                            <option value="Dairy &amp; Beverages">Dairy &amp; Beverages</option>
-                            <option value="Packaged Food">Packaged Food</option>
-                            <option value="Other Food">Other Food</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Expiry Window (Hours) *</label>
-                        <input type="number" id="donExpiry" value="4" min="1" max="168" required>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Quantity *</label>
-                        <input type="number" id="donQty" value="25" min="1" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Unit *</label>
-                        <input type="text" id="donUnit" value="packets" required>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Pickup Address *</label>
-                        <input type="text" id="donAddress" placeholder="Dharampeth, Nagpur" required>
-                    </div>
-                    <div class="form-group">
-                        <label>City *</label>
-                        <input type="text" id="donCity" value="Nagpur" required>
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label>Storage &amp; Allergen Notes</label>
-                    <input type="text" id="donStorage" value="Kept covered in clean food-grade containers">
-                </div>
-                <div class="form-group" style="display: flex; align-items: center; gap: 8px;">
-                    <input type="checkbox" id="donSafetyConfirm" checked style="width: auto;">
-                    <label for="donSafetyConfirm" style="margin: 0; font-weight: 500;">
-                        I confirm this food is clean, properly stored, and suitable for donation.
-                    </label>
-                </div>
-                <button type="submit" style="width: 100%;">Publish Donation</button>
-            </form>
-        </div>
-
-        <!-- Browse Donations Panel -->
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
         <div>
-            <div class="card">
-                <h2 style="margin-bottom: 12px; color: var(--primary-dark);">Available &amp; Active Donations</h2>
-                <div class="toolbar">
-                    <input type="text" id="filterSearch" placeholder="Search food or city..." oninput="loadDonations()">
-                    <select id="filterCategory" onchange="loadDonations()">
-                        <option value="">All Categories</option>
-                        <option value="Cooked Meals">Cooked Meals</option>
-                        <option value="Bakery">Bakery</option>
-                        <option value="Fruits">Fruits</option>
-                        <option value="Vegetables">Vegetables</option>
-                        <option value="Dairy &amp; Beverages">Dairy &amp; Beverages</option>
-                        <option value="Packaged Food">Packaged Food</option>
-                    </select>
-                    <select id="filterStatus" onchange="loadDonations()">
-                        <option value="">All Statuses</option>
-                        <option value="Available">Available</option>
-                        <option value="Requested">Requested</option>
-                        <option value="Accepted">Accepted</option>
-                        <option value="Completed">Completed</option>
-                    </select>
-                    <button class="btn-secondary btn-sm" onclick="loadDonations()">Refresh</button>
-                </div>
-                <div id="donationsActionAlert"></div>
-                <div id="donationsList" class="list-stack">
-                    <p style="color: var(--muted);">Loading donations...</p>
-                </div>
+            <h1 class="h4 fw-bold mb-0">Live Surplus Food Marketplace</h1>
+            <p class="small text-secondary mb-0">Filter by category, status, or distance from your coordinates.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-outline-fb" onclick="useBrowserDistance()">Filter Near Me</button>
+            <a href="/dashboard" class="btn btn-sm btn-fb">Go to My Dashboard</a>
+        </div>
+    </div>
+
+    <div class="saas-card p-3 mb-4">
+        <div class="row g-2">
+            <div class="col-md-4">
+                <input type="text" id="mktSearch" class="form-control form-control-sm" placeholder="Search food, city, or keyword..." oninput="loadMarketplace()">
+            </div>
+            <div class="col-md-3">
+                <select id="mktCat" class="form-select form-select-sm" onchange="loadMarketplace()">
+                    <option value="">All Categories</option>
+                    <option value="Cooked Meals">Cooked Meals</option>
+                    <option value="Bakery">Bakery</option>
+                    <option value="Fruits">Fruits</option>
+                    <option value="Vegetables">Vegetables</option>
+                    <option value="Dairy & Beverages">Dairy &amp; Beverages</option>
+                    <option value="Packaged Food">Packaged Food</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <select id="mktStatus" class="form-select form-select-sm" onchange="loadMarketplace()">
+                    <option value="">All Statuses</option>
+                    <option value="Available">Available</option>
+                    <option value="Requested">Requested</option>
+                    <option value="Accepted">Accepted</option>
+                    <option value="Completed">Completed</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-sm btn-outline-secondary w-100" onclick="loadMarketplace()">Refresh</button>
             </div>
         </div>
     </div>
-</div>
 
-<!-- Same Auth Modal -->
-<div id="authModal" class="modal-backdrop hidden">
-    <div class="modal">
-        <div class="modal-header">
-            <h3 id="authModalTitle">Sign In to FoodBridge</h3>
-            <button class="btn-secondary btn-sm" onclick="closeAuthModal()">Close</button>
-        </div>
-        <div id="authAlert"></div>
-        <div style="margin-bottom: 12px;">
-            <strong style="font-size: 12px; color: var(--muted);">Quick Demo Login:</strong>
-            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px;">
-                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('donor@foodbridge.demo', 'demo1234')">Donor</button>
-                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('ngo@foodbridge.demo', 'demo1234')">NGO</button>
-                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('volunteer@foodbridge.demo', 'demo1234')">Volunteer</button>
-                <button class="btn-secondary btn-sm" onclick="quickDemoLogin('admin@foodbridge.demo', 'admin1234')">Admin</button>
-            </div>
-        </div>
-        <form id="authForm" onsubmit="submitAuthForm(event)">
-            <div id="registerFields" class="hidden">
-                <div class="form-group">
-                    <label>Full Name / Organization</label>
-                    <input type="text" id="authName" placeholder="e.g. Hope Kitchen">
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Role</label>
-                        <select id="authRole">
-                            <option value="donor">Donor</option>
-                            <option value="ngo">NGO / Receiver</option>
-                            <option value="volunteer">Volunteer</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>City</label>
-                        <input type="text" id="authCity" value="Nagpur">
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label>Address</label>
-                    <input type="text" id="authAddress" placeholder="Locality and street">
-                </div>
-            </div>
-            <div class="form-group">
-                <label>Email</label>
-                <input type="email" id="authEmail" required>
-            </div>
-            <div class="form-group">
-                <label>Password</label>
-                <input type="password" id="authPassword" required minlength="6">
-            </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-                <button type="button" class="btn-secondary btn-sm" onclick="toggleAuthMode()" id="toggleAuthBtn">
-                    Need an account? Register
-                </button>
-                <button type="submit" id="authSubmitBtn">Sign In</button>
-            </div>
-        </form>
-    </div>
+    <div id="mktAlert"></div>
+    <div class="row g-3" id="mktGrid"></div>
 </div>
+{% endblock %}
 
-<script src="{{ url_for('static', filename='js/app.js') }}"></script>
-</body>
-</html>
+{% block scripts %}
+<script>
+let filterLat = null;
+let filterLng = null;
+
+function useBrowserDistance() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(pos => {
+        filterLat = pos.coords.latitude;
+        filterLng = pos.coords.longitude;
+        loadMarketplace();
+    });
+}
+
+async function loadMarketplace() {
+    const params = new URLSearchParams();
+    const q = document.getElementById("mktSearch").value.trim();
+    const cat = document.getElementById("mktCat").value;
+    const st = document.getElementById("mktStatus").value;
+    if (q) params.set("q", q);
+    if (cat) params.set("category", cat);
+    if (st) params.set("status", st);
+    if (filterLat !== null) {
+        params.set("lat", filterLat);
+        params.set("lng", filterLng);
+    }
+
+    const res = await fbApi(`/api/v1/donations?${params.toString()}`);
+    const grid = document.getElementById("mktGrid");
+    if (!res.ok || !res.body.success) {
+        grid.innerHTML = `<div class="col-12"><div class="alert alert-danger">Failed to load donations.</div></div>`;
+        return;
+    }
+    const items = res.body.data || [];
+    if (!items.length) {
+        grid.innerHTML = `<div class="col-12 text-secondary">No donations found matching your filters.</div>`;
+        return;
+    }
+
+    const canReq = fbCurrentUser && (fbCurrentUser.role === "ngo" || fbCurrentUser.role === "admin");
+    grid.innerHTML = items.map(d => `
+        <div class="col-md-6 col-lg-4">
+            <div class="saas-card p-3 h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                        <h3 class="h6 fw-bold mb-0">${fbEsc(d.title)}</h3>
+                        ${fbStatusBadge(d.status)}
+                    </div>
+                    ${d.image_url ? `<img src="${fbEsc(d.image_url)}" class="img-fluid rounded mb-2" style="max-height:140px; width:100%; object-fit:cover;">` : ""}
+                    <p class="small text-secondary mb-2">${fbEsc(d.description || "Surplus food listing")}</p>
+                    <div class="small mb-2">
+                        <div><strong>Donor:</strong> ${fbEsc(d.donor_name)} (${fbEsc(d.donor_type)})</div>
+                        <div><strong>Category:</strong> ${fbEsc(d.category)} | <strong>Qty:</strong> ${d.quantity} ${fbEsc(d.unit)} (${d.servings} servings)</div>
+                        <div><strong>Area:</strong> ${fbEsc(d.city)}${d.distance_km !== null && d.distance_km !== undefined ? ` (${d.distance_km} km)` : ""}</div>
+                        <div><strong>Time Remaining:</strong> ${d.hours_remaining} hours</div>
+                        <div><strong>Storage:</strong> ${fbEsc(d.storage_note)}</div>
+                    </div>
+                </div>
+                <div class="d-flex gap-2 mt-2">
+                    ${canReq && (d.status === "Available" || d.status === "Requested")
+                        ? `<button class="btn btn-sm btn-fb" onclick="quickRequest(${d.id}, ${d.quantity})">Request Pickup</button>`
+                        : `<a href="/login" class="btn btn-sm btn-outline-fb">Sign In as NGO to Request</a>`}
+                </div>
+            </div>
+        </div>
+    `).join("");
+}
+
+async function quickRequest(id, qty) {
+    const res = await fbApi(`/api/v1/donations/${id}/requests`, {
+        method: "POST",
+        body: JSON.stringify({ requested_quantity: qty, estimated_pickup_minutes: 30, message: "Ready for collection." })
+    });
+    fbAlert("mktAlert", res.body.message, res.ok && res.body.success);
+    loadMarketplace();
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+    await fbLoadUser();
+    await loadMarketplace();
+});
+</script>
+{% endblock %}

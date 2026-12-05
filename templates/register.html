@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Register | FoodBridge{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-8 col-lg-6">
+            <div class="saas-card p-4">
+                <h1 class="h4 fw-bold mb-1">Create FoodBridge Account</h1>
+                <p class="small text-secondary mb-3">Password must be at least 8 characters and include both letters and numbers.</p>
+                <div id="regAlert"></div>
+                <form onsubmit="submitRegister(event)">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Full Name *</label>
+                            <input type="text" id="regName" class="form-control" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Account Role *</label>
+                            <select id="regRole" class="form-select" onchange="toggleRoleFields()">
+                                <option value="donor">Donor (Restaurant / Caterer / Individual)</option>
+                                <option value="ngo">NGO / Food Receiver</option>
+                                <option value="volunteer">Volunteer Driver</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Email *</label>
+                            <input type="email" id="regEmail" class="form-control" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Phone *</label>
+                            <input type="text" id="regPhone" class="form-control" required placeholder="+91-...">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Password *</label>
+                            <input type="password" id="regPassword" class="form-control" required minlength="8">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">City *</label>
+                            <input type="text" id="regCity" class="form-control" value="Nagpur" required>
+                        </div>
+
+                        <div id="donorFields" class="col-12">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold">Donor Category</label>
+                                    <select id="regDonorType" class="form-select">
+                                        <option value="Restaurant">Restaurant</option>
+                                        <option value="Hotel">Hotel</option>
+                                        <option value="Caterer">Caterer</option>
+                                        <option value="Event Organizer">Event Organizer</option>
+                                        <option value="Individual">Individual Donor</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold">Business / Kitchen Name</label>
+                                    <input type="text" id="regBizName" class="form-control">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="ngoFields" class="col-12 d-none">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold">Organization Name</label>
+                                    <input type="text" id="regOrgName" class="form-control">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold">Daily Capacity (Servings)</label>
+                                    <input type="number" id="regCapacity" class="form-control" value="60" min="1">
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small fw-semibold">Food Needs</label>
+                                    <input type="text" id="regNeeds" class="form-control" value="Cooked Meals, Bakery, Fruits">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Street Address *</label>
+                            <input type="text" id="regAddress" class="form-control" required>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small fw-semibold">Latitude</label>
+                            <input type="number" step="any" id="regLat" class="form-control" value="21.1458">
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small fw-semibold">Longitude</label>
+                            <input type="number" step="any" id="regLng" class="form-control" value="79.0882">
+                        </div>
+                        <div class="col-md-2 d-flex align-items-end">
+                            <button type="button" class="btn btn-outline-secondary w-100" onclick="detectGeo('regLat', 'regLng')">GPS</button>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-fb w-100 mt-4">Create Account</button>
+                </form>
+                <div class="text-center mt-3 small">
+                    Already registered? <a href="/login">Sign In</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleRoleFields() {
+    const role = document.getElementById("regRole").value;
+    document.getElementById("donorFields").classList.toggle("d-none", role !== "donor");
+    document.getElementById("ngoFields").classList.toggle("d-none", role !== "ngo");
+}
+
+async function submitRegister(e) {
+    e.preventDefault();
+    const role = document.getElementById("regRole").value;
+    const payload = {
+        full_name: document.getElementById("regName").value.trim(),
+        role,
+        email: document.getElementById("regEmail").value.trim(),
+        phone: document.getElementById("regPhone").value.trim(),
+        password: document.getElementById("regPassword").value,
+        city: document.getElementById("regCity").value.trim(),
+        address: document.getElementById("regAddress").value.trim(),
+        latitude: document.getElementById("regLat").value,
+        longitude: document.getElementById("regLng").value,
+        donor_type: document.getElementById("regDonorType").value,
+        business_name: document.getElementById("regBizName").value.trim(),
+        organization_name: document.getElementById("regOrgName").value.trim(),
+        capacity_servings: document.getElementById("regCapacity").value,
+        food_needs: document.getElementById("regNeeds").value.trim()
+    };
+    const res = await fbApi("/api/v1/auth/register", { method: "POST", body: JSON.stringify(payload) });
+    if (res.ok && res.body.success) {
+        localStorage.setItem("foodbridge_token", res.body.data.token);
+        window.location.href = `/dashboard/${role}`;
+    } else {
+        fbAlert("regAlert", res.body.message || "Registration failed.", false);
+    }
+}
+</script>
+{% endblock %}

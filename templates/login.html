@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Sign In | FoodBridge{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-6 col-lg-5">
+            <div class="saas-card p-4">
+                <h1 class="h4 fw-bold mb-1">Sign In to FoodBridge</h1>
+                <p class="small text-secondary mb-3">Access your Donor, NGO, Volunteer, or Admin workspace.</p>
+                <div id="loginAlert"></div>
+                <form onsubmit="submitLogin(event)">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Email Address</label>
+                        <input type="email" id="loginEmail" class="form-control" required placeholder="name@organization.org">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Password</label>
+                        <input type="password" id="loginPassword" class="form-control" required placeholder="Enter password">
+                    </div>
+                    <button type="submit" class="btn btn-fb w-100">Sign In</button>
+                </form>
+
+                <hr class="my-4">
+                <div class="small fw-semibold text-secondary mb-2">Quick Demo Role Sign-In (Seeded Accounts)</div>
+                <div class="d-grid gap-2">
+                    <button class="btn btn-sm btn-outline-fb" onclick="demoSignIn('donor@foodbridge.demo', 'Donor@123', '/dashboard/donor')">Restaurant / Donor (GreenLeaf Kitchen)</button>
+                    <button class="btn btn-sm btn-outline-fb" onclick="demoSignIn('ngo@foodbridge.demo', 'Ngo@1234', '/dashboard/ngo')">Verified NGO (Asha Community Kitchen)</button>
+                    <button class="btn btn-sm btn-outline-fb" onclick="demoSignIn('volunteer@foodbridge.demo', 'Vol@1234', '/dashboard/volunteer')">Volunteer (Rohan Verma)</button>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="demoSignIn('admin@foodbridge.demo', 'Admin@123', '/dashboard/admin')">Platform Administrator</button>
+                </div>
+                <div class="text-center mt-3 small">
+                    New to FoodBridge? <a href="/register">Create an account</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function submitLogin(e) {
+    e.preventDefault();
+    const res = await fbApi("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+            email: document.getElementById("loginEmail").value.trim(),
+            password: document.getElementById("loginPassword").value
+        })
+    });
+    if (res.ok && res.body.success) {
+        localStorage.setItem("foodbridge_token", res.body.data.token);
+        window.location.href = `/dashboard/${res.body.data.user.role}`;
+    } else {
+        fbAlert("loginAlert", res.body.message || "Sign in failed.", false);
+    }
+}
+
+async function demoSignIn(email, password, redirectUrl) {
+    const res = await fbApi("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password })
+    });
+    if (res.ok && res.body.success) {
+        localStorage.setItem("foodbridge_token", res.body.data.token);
+        window.location.href = redirectUrl;
+    } else {
+        fbAlert("loginAlert", res.body.message || "Demo sign in failed.", false);
+    }
+}
+</script>
+{% endblock %}
