@@ -1,159 +1,360 @@
 {% extends "base.html" %}
-{% block title %}FoodBridge | Enterprise Food Rescue &amp; Distribution{% endblock %}
+{% block title %}FoodBridge | Coordinated Surplus Food Rescue{% endblock %}
 
 {% block content %}
-<section class="py-5 bg-white border-bottom">
-    <div class="container py-3">
-        <div class="row align-items-center g-4">
-            <div class="col-lg-7">
-                <span class="badge text-bg-success-subtle text-success border border-success-subtle mb-3">
-                    JD Winter School — Activity 1 Full-Stack &amp; AI Platform
+<!-- Above-the-Fold Split Hero -->
+<section class="py-section bg-white border-bottom">
+    <div class="container">
+        <div class="row align-items-center g-5">
+            <div class="col-lg-6">
+                <span class="status-pill-live mb-3">
+                    <span class="live-dot"></span>
+                    Live Surplus Food Network &bull; Nagpur
                 </span>
-                <h1 class="display-5 fw-bold mb-3" style="color: var(--fb-navy);">
+                <h1 class="display-5 fw-bold tracking-tight leading-tight mb-3" style="color: var(--fb-navy);">
                     Coordinated Surplus Food Rescue for Restaurants, NGOs &amp; Volunteers
                 </h1>
-                <p class="lead text-secondary mb-4">
-                    FoodBridge unifies surplus donation publishing, geospatial NGO matching,
-                    volunteer pickup verification, RAG safety retrieval, MCP agent tooling,
-                    and n8n workflow automation on a single verified backend.
+                <p class="fs-6 mb-4" style="color: var(--fb-slate); line-height: 1.65;">
+                    Connect surplus restaurant meals with verified local NGOs and volunteer drivers in minutes—reducing food waste with real-time dispatch and automated safety verification.
                 </p>
                 <div class="d-flex flex-wrap gap-2">
-                    <a href="/donations" class="btn btn-fb px-4 py-2">Explore Active Donations</a>
-                    <a href="/register" class="btn btn-outline-fb px-4 py-2">Create Account</a>
-                    <a href="/login" class="btn btn-outline-secondary px-4 py-2">Role Demo Sign-In</a>
+                    <a href="/donations" class="btn btn-fb px-4 py-2">Explore Live Donations</a>
+                    <a href="/register" class="btn btn-outline-fb px-4 py-2">Partner With Us</a>
                 </div>
             </div>
-            <div class="col-lg-5">
-                <div class="saas-card p-3">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <span class="fw-semibold small text-secondary">LIVE NETWORK MAP</span>
-                        <span class="badge text-bg-light border">OpenStreetMap + Leaflet</span>
+
+            <div class="col-lg-6">
+                <div class="saas-card overflow-hidden">
+                    <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom bg-soft-slate">
+                        <span class="small fw-semibold d-flex align-items-center gap-2" style="color: var(--fb-navy);">
+                            <span class="live-dot"></span> Live Rescue Dispatch
+                        </span>
+                        <span class="small" style="color: var(--fb-slate);">Nagpur Operations</span>
                     </div>
-                    <div id="landingMap" class="map-box" style="height: 280px;"></div>
+                    <div id="heroDispatchRows">
+                        <div class="dispatch-row d-flex justify-content-between align-items-center gap-3">
+                            <div>
+                                <div class="fw-semibold small" style="color: var(--fb-navy);">Haldiram's Kitchen</div>
+                                <div class="small" style="color: var(--fb-slate);">45 Veg Meals &bull; Pickup in 18 mins</div>
+                            </div>
+                            <span class="status-badge status-available">Safety Verified</span>
+                        </div>
+                        <div class="dispatch-row d-flex justify-content-between align-items-center gap-3">
+                            <div>
+                                <div class="fw-semibold small" style="color: var(--fb-navy);">Tuli Imperial</div>
+                                <div class="small" style="color: var(--fb-slate);">30 Meal Boxes &bull; Assigned to Asha Community Kitchen</div>
+                            </div>
+                            <span class="status-badge status-accepted">In Transit</span>
+                        </div>
+                        <div class="dispatch-row d-flex justify-content-between align-items-center gap-3">
+                            <div>
+                                <div class="fw-semibold small" style="color: var(--fb-navy);">GreenLeaf Catering</div>
+                                <div class="small" style="color: var(--fb-slate);">40 Veg Biryani Packets &bull; Dharampeth, Nagpur</div>
+                            </div>
+                            <span class="status-badge status-requested">Ready for Pickup</span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
 </section>
 
-<section class="py-4">
+<!-- 3-Column Core Value Pillars -->
+<section class="py-section bg-soft-slate border-bottom">
     <div class="container">
-        <div class="row g-3" id="landingKpis">
-            <div class="col-md-3 col-6">
-                <div class="kpi-card">
-                    <div class="kpi-title">Active Donations</div>
-                    <div class="kpi-number" id="kpiActive">-</div>
+        <div class="row g-4">
+            <div class="col-md-4">
+                <div class="saas-card p-4 h-100">
+                    <div class="mb-3" style="color: var(--fb-navy);">
+                        <i data-lucide="zap" width="20" height="20"></i>
+                    </div>
+                    <h2 class="h6 fw-bold tracking-tight mb-2" style="color: var(--fb-navy);">15-Minute Rapid Dispatch</h2>
+                    <p class="small mb-0" style="color: var(--fb-slate); line-height: 1.6;">
+                        Automated alerts match surplus food with the nearest verified volunteer driver.
+                    </p>
                 </div>
             </div>
-            <div class="col-md-3 col-6">
-                <div class="kpi-card">
-                    <div class="kpi-title">Verified NGOs</div>
-                    <div class="kpi-number" id="kpiNgos">-</div>
+            <div class="col-md-4">
+                <div class="saas-card p-4 h-100">
+                    <div class="mb-3" style="color: var(--fb-navy);">
+                        <i data-lucide="shield-check" width="20" height="20"></i>
+                    </div>
+                    <h2 class="h6 fw-bold tracking-tight mb-2" style="color: var(--fb-navy);">Food Safety &amp; Shelf-Life Verified</h2>
+                    <p class="small mb-0" style="color: var(--fb-slate); line-height: 1.6;">
+                        Built-in packaging, temperature window, and hygiene verification before pickup.
+                    </p>
                 </div>
             </div>
-            <div class="col-md-3 col-6">
-                <div class="kpi-card">
-                    <div class="kpi-title">Total Servings Listed</div>
-                    <div class="kpi-number" id="kpiServings">-</div>
-                </div>
-            </div>
-            <div class="col-md-3 col-6">
-                <div class="kpi-card">
-                    <div class="kpi-title">Completed Deliveries</div>
-                    <div class="kpi-number" id="kpiCompleted">-</div>
+            <div class="col-md-4">
+                <div class="saas-card p-4 h-100">
+                    <div class="mb-3" style="color: var(--fb-navy);">
+                        <i data-lucide="route" width="20" height="20"></i>
+                    </div>
+                    <h2 class="h6 fw-bold tracking-tight mb-2" style="color: var(--fb-navy);">End-to-End Chain of Custody</h2>
+                    <p class="small mb-0" style="color: var(--fb-slate); line-height: 1.6;">
+                        Real-time status tracking from restaurant kitchen to NGO distribution.
+                    </p>
                 </div>
             </div>
         </div>
     </div>
 </section>
 
-<section class="py-4">
+<!-- Dedicated Live Rescue Network Map Section -->
+<section class="py-section bg-white border-bottom">
     <div class="container">
-        <h2 class="h4 fw-bold mb-3">Four Role-Specific Portals</h2>
-        <div class="row g-3">
-            <div class="col-md-6 col-lg-3">
-                <div class="saas-card p-3 h-100 d-flex flex-column justify-content-between">
-                    <div>
-                        <h3 class="h6 fw-bold mb-2">Donor &amp; Restaurant Portal</h3>
-                        <p class="small text-secondary">Publish surplus batches with AI category suggestions, image upload, geolocation, and single-winner request approval.</p>
-                    </div>
-                    <a href="/dashboard/donor" class="btn btn-sm btn-outline-fb mt-2">Open Donor Portal</a>
+        <div class="mb-4">
+            <h2 class="h3 fw-bold tracking-tight mb-2" style="color: var(--fb-navy);">Live Rescue Network</h2>
+            <p class="small mb-0" style="color: var(--fb-slate);">
+                Real-time geospatial view of active donor kitchens, verified NGO hubs, and active routes in Nagpur
+            </p>
+        </div>
+
+        <div class="saas-card overflow-hidden">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 border-bottom bg-soft-slate">
+                <div class="d-flex flex-wrap gap-2" id="mapFilterPills">
+                    <button type="button" class="filter-pill active" onclick="filterNetworkNodes('all', this)">All Nodes</button>
+                    <button type="button" class="filter-pill" onclick="filterNetworkNodes('donor', this)">Active Donors</button>
+                    <button type="button" class="filter-pill" onclick="filterNetworkNodes('ngo', this)">Verified NGOs</button>
+                </div>
+                <span class="small fw-semibold" id="liveNodeCounter" style="color: var(--fb-slate);">0 Active Nodes</span>
+            </div>
+
+            <div class="map-split-grid">
+                <div class="map-node-list" id="networkNodeList"></div>
+                <div id="landingMap" class="map-box-embedded"></div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- 3-Step How It Works -->
+<section id="how-it-works" class="py-section bg-soft-slate border-bottom">
+    <div class="container">
+        <div class="mb-4">
+            <h2 class="h3 fw-bold tracking-tight mb-2" style="color: var(--fb-navy);">How It Works</h2>
+            <p class="small mb-0" style="color: var(--fb-slate);">Three coordinated steps from surplus kitchen batch to verified community handover.</p>
+        </div>
+        <div class="row g-4">
+            <div class="col-md-4">
+                <div class="saas-card p-4 h-100">
+                    <span class="step-badge mb-3">01</span>
+                    <h3 class="h6 fw-bold tracking-tight mb-2">List Surplus Meals</h3>
+                    <p class="small mb-0" style="color: var(--fb-slate); line-height: 1.6;">
+                        Restaurants and caterers log meal quantity, packaging condition, and pickup deadline in under a minute.
+                    </p>
                 </div>
             </div>
-            <div class="col-md-6 col-lg-3">
-                <div class="saas-card p-3 h-100 d-flex flex-column justify-content-between">
-                    <div>
-                        <h3 class="h6 fw-bold mb-2">NGO / Receiver Portal</h3>
-                        <p class="small text-secondary">Discover nearby food on an interactive map, view AI Matching Agent scores, manage beneficiaries, and log distributions.</p>
-                    </div>
-                    <a href="/dashboard/ngo" class="btn btn-sm btn-outline-fb mt-2">Open NGO Portal</a>
+            <div class="col-md-4">
+                <div class="saas-card p-4 h-100">
+                    <span class="step-badge mb-3">02</span>
+                    <h3 class="h6 fw-bold tracking-tight mb-2">Automated NGO &amp; Driver Match</h3>
+                    <p class="small mb-0" style="color: var(--fb-slate); line-height: 1.6;">
+                        Nearby verified NGOs are ranked by capacity, distance, and urgency while a volunteer driver is dispatched.
+                    </p>
                 </div>
             </div>
-            <div class="col-md-6 col-lg-3">
-                <div class="saas-card p-3 h-100 d-flex flex-column justify-content-between">
-                    <div>
-                        <h3 class="h6 fw-bold mb-2">Volunteer Dispatch Portal</h3>
-                        <p class="small text-secondary">Claim pickup assignments, view donor-to-NGO routes, verify 6-character pickup codes, and confirm deliveries.</p>
-                    </div>
-                    <a href="/dashboard/volunteer" class="btn btn-sm btn-outline-fb mt-2">Open Volunteer Portal</a>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg-3">
-                <div class="saas-card p-3 h-100 d-flex flex-column justify-content-between">
-                    <div>
-                        <h3 class="h6 fw-bold mb-2">Admin &amp; AI Governance</h3>
-                        <p class="small text-secondary">Verify organizations, resolve complaints, inspect audit &amp; n8n logs, query OpenClaw, and export AI Usage Logs.</p>
-                    </div>
-                    <a href="/dashboard/admin" class="btn btn-sm btn-outline-fb mt-2">Open Admin Portal</a>
+            <div class="col-md-4">
+                <div class="saas-card p-4 h-100">
+                    <span class="step-badge mb-3">03</span>
+                    <h3 class="h6 fw-bold tracking-tight mb-2">Verified Handover</h3>
+                    <p class="small mb-0" style="color: var(--fb-slate); line-height: 1.6;">
+                        A 6-character pickup code confirms chain of custody at collection and records final distribution to beneficiaries.
+                    </p>
                 </div>
             </div>
         </div>
     </div>
 </section>
 
-<footer class="py-4 mt-4 bg-white border-top">
-    <div class="container d-flex flex-wrap justify-content-between align-items-center small text-secondary">
-        <span>FoodBridge — AI-Based Smart Food Donation &amp; Distribution Network</span>
-        <span>REST API v1 | PostgreSQL &amp; SQLite | RAG, MCP, OpenClaw &amp; n8n</span>
+<!-- Minimal Single-Row Footer -->
+<footer class="py-4 bg-white">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3 small" style="color: var(--fb-slate);">
+        <div class="d-flex align-items-center gap-2 fw-semibold" style="color: var(--fb-navy);">
+            <span class="brand-dot" style="margin-right: 0;"></span> FoodBridge
+            <span class="fw-normal text-secondary">&copy; 2026</span>
+        </div>
+        <div class="d-flex flex-wrap gap-3">
+            <a href="/" class="text-decoration-none" style="color: var(--fb-slate);">Overview</a>
+            <a href="/donations" class="text-decoration-none" style="color: var(--fb-slate);">Live Marketplace</a>
+            <a href="/#how-it-works" class="text-decoration-none" style="color: var(--fb-slate);">How It Works</a>
+            <a href="/login" class="text-decoration-none" style="color: var(--fb-slate);">Sign In</a>
+        </div>
     </div>
 </footer>
 {% endblock %}
 
 {% block scripts %}
 <script>
+let landingMap = null;
+let markerLayer = null;
+let allNetworkNodes = [];
+let markerRefs = {};
+
+const FALLBACK_DISPATCH = [
+    { title: "Haldiram's Kitchen", detail: "45 Veg Meals • Pickup in 18 mins", badge: "Safety Verified", cls: "status-available" },
+    { title: "Tuli Imperial", detail: "30 Meal Boxes • Assigned to Asha Community Kitchen", badge: "In Transit", cls: "status-accepted" },
+    { title: "GreenLeaf Catering", detail: "40 Veg Biryani Packets • Dharampeth, Nagpur", badge: "Ready for Pickup", cls: "status-requested" }
+];
+
+const FALLBACK_NODES = [
+    { id: "fb-d1", type: "donor", name: "Haldiram's Kitchen", sub: "45 Veg Meals • Pickup in 18 mins", lat: 21.1438, lng: 79.0642, status: "Safety Verified" },
+    { id: "fb-d2", type: "donor", name: "Tuli Imperial", sub: "30 Meal Boxes • Civil Lines, Nagpur", lat: 21.1530, lng: 79.0735, status: "In Transit" },
+    { id: "fb-n1", type: "ngo", name: "Asha Community Kitchen", sub: "Verified NGO • 80 servings capacity", lat: 21.1458, lng: 79.0882, status: "Verified" },
+    { id: "fb-n2", type: "ngo", name: "Seva Shelter Home", sub: "Verified NGO • 50 servings capacity", lat: 21.1539, lng: 79.0715, status: "Verified" }
+];
+
+function renderHeroDispatch(donations) {
+    const container = document.getElementById("heroDispatchRows");
+    if (!container) return;
+
+    const liveRows = (donations || []).slice(0, 3).map(d => ({
+        title: d.donor_name || d.title,
+        detail: `${d.servings || d.quantity} ${d.unit || "servings"} • ${d.title} • ${d.city || "Nagpur"}`,
+        badge: d.status === "Available" ? "Safety Verified" : d.status,
+        cls: `status-${String(d.status || "available").toLowerCase().replace(/\s+/g, "-")}`
+    }));
+
+    const rows = liveRows.length ? liveRows : FALLBACK_DISPATCH;
+    while (rows.length < 3) {
+        rows.push(FALLBACK_DISPATCH[rows.length]);
+    }
+
+    container.innerHTML = rows.slice(0, 3).map(r => `
+        <div class="dispatch-row d-flex justify-content-between align-items-center gap-3">
+            <div>
+                <div class="fw-semibold small" style="color: var(--fb-navy);">${fbEsc(r.title)}</div>
+                <div class="small" style="color: var(--fb-slate);">${fbEsc(r.detail)}</div>
+            </div>
+            <span class="status-badge ${fbEsc(r.cls)} text-nowrap">${fbEsc(r.badge)}</span>
+        </div>
+    `).join("");
+}
+
+function makeDivIcon(type) {
+    const cls = type === "donor" ? "fb-marker-donor" : "fb-marker-ngo";
+    return L.divIcon({
+        className: "fb-marker-wrap",
+        html: `<div class="${cls}"></div>`,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+    });
+}
+
+function focusNetworkNode(nodeId) {
+    document.querySelectorAll(".map-node-item").forEach(el => el.classList.remove("active"));
+    document.getElementById(`node-item-${nodeId}`)?.classList.add("active");
+    const marker = markerRefs[nodeId];
+    if (marker && landingMap) {
+        landingMap.setView(marker.getLatLng(), 14, { animate: true });
+        marker.openPopup();
+    }
+}
+
+function renderNetworkNodes(filterType) {
+    const listEl = document.getElementById("networkNodeList");
+    const counterEl = document.getElementById("liveNodeCounter");
+    if (!listEl || !markerLayer) return;
+
+    markerLayer.clearLayers();
+    markerRefs = {};
+
+    const filtered = allNetworkNodes.filter(n => filterType === "all" || n.type === filterType);
+    if (counterEl) counterEl.textContent = `${filtered.length} Active Nodes`;
+
+    if (!filtered.length) {
+        listEl.innerHTML = `<div class="p-3 small" style="color: var(--fb-slate);">No nodes match this filter.</div>`;
+        return;
+    }
+
+    listEl.innerHTML = filtered.map(n => `
+        <div id="node-item-${fbEsc(n.id)}" class="map-node-item" onclick="focusNetworkNode('${fbEsc(n.id)}')">
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                <strong class="small" style="color: var(--fb-navy);">${fbEsc(n.name)}</strong>
+                <span class="status-badge ${n.type === "donor" ? "status-available" : "status-accepted"}">
+                    ${n.type === "donor" ? "Donor" : "NGO"}
+                </span>
+            </div>
+            <div class="small" style="color: var(--fb-slate);">${fbEsc(n.sub)}</div>
+        </div>
+    `).join("");
+
+    const bounds = [];
+    filtered.forEach(n => {
+        const m = L.marker([n.lat, n.lng], { icon: makeDivIcon(n.type) })
+            .bindPopup(`<strong>${fbEsc(n.name)}</strong><br><span style="color:#475569;">${fbEsc(n.sub)}</span>`);
+        m.addTo(markerLayer);
+        markerRefs[n.id] = m;
+        bounds.push([n.lat, n.lng]);
+    });
+
+    if (bounds.length > 1) {
+        landingMap.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
+    } else if (bounds.length === 1) {
+        landingMap.setView(bounds[0], 13);
+    }
+    setTimeout(() => landingMap.invalidateSize(), 120);
+}
+
+function filterNetworkNodes(filterType, btnEl) {
+    document.querySelectorAll("#mapFilterPills .filter-pill").forEach(b => b.classList.remove("active"));
+    btnEl?.classList.add("active");
+    renderNetworkNodes(filterType);
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
-    const res = await fbApi("/api/v1/admin/summary");
-    if (res.ok && res.body.success) {
-        const d = res.body.data;
-        document.getElementById("kpiActive").textContent = d.active_donations;
-        document.getElementById("kpiNgos").textContent = d.verified_ngos;
-        document.getElementById("kpiServings").textContent = d.total_servings;
-        document.getElementById("kpiCompleted").textContent = d.completed_donations;
-    }
+    landingMap = L.map("landingMap", { zoomControl: true }).setView([21.1458, 79.0882], 12);
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+        attribution: "&copy; OpenStreetMap &copy; CARTO",
+        subdomains: "abcd",
+        maxZoom: 19
+    }).addTo(landingMap);
+    markerLayer = L.layerGroup().addTo(landingMap);
 
-    const map = L.map("landingMap").setView([21.1458, 79.0882], 12);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: "&copy; OpenStreetMap"
-    }).addTo(map);
+    setTimeout(() => landingMap.invalidateSize(), 200);
+    window.addEventListener("resize", () => landingMap && landingMap.invalidateSize());
 
-    const donRes = await fbApi("/api/v1/donations");
-    if (donRes.ok && donRes.body.success) {
-        (donRes.body.data || []).forEach(d => {
-            if (d.latitude && d.longitude) {
-                L.marker([d.latitude, d.longitude]).addTo(map)
-                    .bindPopup(`<strong>${fbEsc(d.title)}</strong><br>${d.servings} servings (${fbEsc(d.status)})`);
-            }
-        });
-    }
-    const ngoRes = await fbApi("/api/v1/ngos");
-    if (ngoRes.ok && ngoRes.body.success) {
-        (ngoRes.body.data || []).forEach(n => {
-            if (n.latitude && n.longitude) {
-                L.circleMarker([n.latitude, n.longitude], { color: "#15803d", radius: 7 }).addTo(map)
-                    .bindPopup(`<strong>NGO: ${fbEsc(n.organization_name)}</strong><br>Capacity: ${n.capacity_servings}`);
-            }
-        });
-    }
+    const [donRes, ngoRes] = await Promise.all([
+        fbApi("/api/v1/donations"),
+        fbApi("/api/v1/ngos")
+    ]);
+
+    const donations = donRes.ok && donRes.body.success ? (donRes.body.data || []) : [];
+    const ngos = ngoRes.ok && ngoRes.body.success ? (ngoRes.body.data || []) : [];
+
+    renderHeroDispatch(donations);
+
+    const nodes = [];
+    donations.forEach(d => {
+        if (d.latitude && d.longitude) {
+            nodes.push({
+                id: `d-${d.id}`,
+                type: "donor",
+                name: d.donor_name || d.title,
+                sub: `${d.title} • ${d.servings} servings (${d.status})`,
+                lat: d.latitude,
+                lng: d.longitude,
+                status: d.status
+            });
+        }
+    });
+    ngos.forEach(n => {
+        if (n.latitude && n.longitude && n.verification_status === "verified") {
+            nodes.push({
+                id: `n-${n.id}`,
+                type: "ngo",
+                name: n.organization_name,
+                sub: `${n.city} • ${n.capacity_servings || 50} servings capacity`,
+                lat: n.latitude,
+                lng: n.longitude,
+                status: n.verification_status
+            });
+        }
+    });
+
+    allNetworkNodes = nodes.length ? nodes : FALLBACK_NODES;
+    renderNetworkNodes("all");
 });
 </script>
 {% endblock %}

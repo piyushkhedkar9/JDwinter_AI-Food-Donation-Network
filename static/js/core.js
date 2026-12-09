@@ -36,26 +36,28 @@ function fbStatusBadge(status) {
 
 async function fbLoadUser() {
     const res = await fbApi("/api/v1/auth/me");
-    const badge = document.getElementById("navUserBadge");
+    const workspaceMenu = document.getElementById("navWorkspaceMenu");
+    const workspaceLabel = document.getElementById("navWorkspaceLabel");
+    const myPortalLink = document.getElementById("navMyPortalLink");
     const loginBtn = document.getElementById("navLoginBtn");
     const regBtn = document.getElementById("navRegisterBtn");
-    const logoutBtn = document.getElementById("navLogoutBtn");
 
     if (res.ok && res.body.success) {
         fbCurrentUser = res.body.data;
-        if (badge) {
-            badge.textContent = `${fbCurrentUser.full_name} (${fbCurrentUser.role.toUpperCase()})`;
-            badge.classList.remove("d-none");
+        if (workspaceLabel) {
+            workspaceLabel.textContent = `${fbCurrentUser.full_name} (${fbCurrentUser.role.toUpperCase()})`;
         }
+        if (myPortalLink) {
+            myPortalLink.href = `/dashboard/${fbCurrentUser.role}`;
+        }
+        workspaceMenu?.classList.remove("d-none");
         loginBtn?.classList.add("d-none");
         regBtn?.classList.add("d-none");
-        logoutBtn?.classList.remove("d-none");
     } else {
         fbCurrentUser = null;
-        badge?.classList.add("d-none");
+        workspaceMenu?.classList.add("d-none");
         loginBtn?.classList.remove("d-none");
         regBtn?.classList.remove("d-none");
-        logoutBtn?.classList.add("d-none");
     }
     return fbCurrentUser;
 }
@@ -64,6 +66,27 @@ async function fbLogout() {
     await fbApi("/api/v1/auth/logout", { method: "POST" });
     localStorage.removeItem("foodbridge_token");
     window.location.href = "/login";
+}
+
+function fbToggleDemoSwitcher() {
+    const panel = document.getElementById("demoSwitcherPanel");
+    if (!panel) return;
+    panel.classList.toggle("d-none");
+}
+
+async function fbQuickDemoSwitch(email, password, redirectUrl) {
+    const statusEl = document.getElementById("demoSwitcherStatus");
+    if (statusEl) statusEl.textContent = "Signing in...";
+    const res = await fbApi("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+    });
+    if (res.ok && res.body.success) {
+        localStorage.setItem("foodbridge_token", res.body.data.token);
+        window.location.href = redirectUrl;
+    } else if (statusEl) {
+        statusEl.textContent = res.body.message || "Switch failed";
+    }
 }
 
 function detectGeo(latId, lngId) {
