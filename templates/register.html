@@ -7,7 +7,7 @@
         <div class="col-md-8 col-lg-6">
             <div class="saas-card p-4">
                 <h1 class="h4 fw-bold mb-1">Create FoodBridge Account</h1>
-                <p class="small text-secondary mb-3">Password must be at least 8 characters and include both letters and numbers.</p>
+                <p class="small text-secondary mb-3">Password must be at least 10 characters and include both letters and numbers. You must verify email before signing in.</p>
                 <div id="regAlert"></div>
                 <form onsubmit="submitRegister(event)">
                     <div class="row g-3">
@@ -33,7 +33,7 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">Password *</label>
-                            <input type="password" id="regPassword" class="form-control" required minlength="8">
+                            <input type="password" id="regPassword" class="form-control" required minlength="10">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">City *</label>
@@ -132,10 +132,10 @@ async function submitRegister(e) {
     };
     const res = await fbApi("/api/v1/auth/register", { method: "POST", body: JSON.stringify(payload) });
     if (res.ok && res.body.success) {
-        localStorage.setItem("foodbridge_token", res.body.data.token);
-        window.location.href = `/dashboard/${role}`;
+        fbAlert("regAlert", "Account created. Check Mailpit or the server console for a verification link, then sign in.", true);
+        setTimeout(() => { window.location.href = "/verify-email"; }, 1400);
     } else {
-        fbAlert("regAlert", res.body.message || "Registration failed.", false);
+        fbAlert("regAlert", fbAuthErrorMessage(res, "Registration failed."), false);
     }
 }
 </script>

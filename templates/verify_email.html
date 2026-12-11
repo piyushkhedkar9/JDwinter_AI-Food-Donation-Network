@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Verify Email | FoodBridge{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-6 col-lg-5">
+            <div class="saas-card p-4">
+                <h1 class="h4 fw-bold mb-1">Verify Email</h1>
+                <p class="small text-secondary mb-3">Paste the token from your verification email, or open the emailed link.</p>
+                <div id="verifyAlert"></div>
+                <form onsubmit="submitVerify(event)">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold" for="verifyToken">Verification Token</label>
+                        <input type="text" id="verifyToken" class="form-control" required>
+                    </div>
+                    <button type="submit" class="btn btn-fb w-100">Verify Email</button>
+                </form>
+                <div class="text-center mt-3 small"><a href="/login">Go to Sign In</a></div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function submitVerify(e) {
+    if (e) e.preventDefault();
+    const token = document.getElementById("verifyToken").value.trim();
+    const res = await fbApi("/api/v1/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) });
+    if (res.ok) {
+        fbAlert("verifyAlert", "Email verified. You can now sign in.", true);
+        setTimeout(() => { window.location.href = "/login"; }, 1200);
+    } else {
+        fbAlert("verifyAlert", fbAuthErrorMessage(res, "Verification failed."), false);
+    }
+}
+document.addEventListener("DOMContentLoaded", () => {
+    const token = new URLSearchParams(window.location.search).get("token");
+    if (token) {
+        document.getElementById("verifyToken").value = token;
+        submitVerify();
+    }
+});
+</script>
+{% endblock %}

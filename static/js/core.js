@@ -1,5 +1,19 @@
 let fbCurrentUser = null;
 
+function fbAuthErrorMessage(res, fallback) {
+    const code = res?.body?.error?.code;
+    if (code === "INVALID_CREDENTIALS") return "Invalid email or password.";
+    if (code === "EMAIL_UNVERIFIED") return "Please verify your email address before signing in.";
+    if (code === "ACCOUNT_LOCKED") return "Account temporarily locked. Try again later.";
+    if (code === "ACCOUNT_SUSPENDED") return "Account is suspended or inactive.";
+    if (code === "VALIDATION_ERROR") return "Please enter a valid email and password.";
+    if (code === "WEAK_PASSWORD") return res.body.error.message || "Password does not meet strength requirements.";
+    if (code === "INVALID_TOKEN") return "This token is invalid or expired.";
+    if (code === "MISSING_TOKEN") return "Verification token is required.";
+    if (code === "EMAIL_EXISTS") return "An account with this email already exists.";
+    return res?.body?.message || fallback || "Request failed.";
+}
+
 async function fbApi(url, options = {}) {
     const isFormData = options.body instanceof FormData;
     const headers = Object.assign({}, options.headers || {});

@@ -51,11 +51,20 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${accessToken}`);
   }
 
-  const resp = await fetch(path, {
-    ...options,
-    headers,
-    credentials: "include",
-  });
+  let resp: Response;
+  try {
+    resp = await fetch(path, {
+      ...options,
+      headers,
+      credentials: "include",
+    });
+  } catch {
+    return {
+      ok: false,
+      data: null,
+      error: { code: "NETWORK_ERROR", message: "Unable to reach the server." },
+    };
+  }
 
   if (resp.status === 401 && retryOn401 && !path.includes("/auth/login") && !path.includes("/auth/refresh")) {
     const refreshed = await tryRefresh();

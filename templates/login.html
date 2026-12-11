@@ -11,15 +11,20 @@
                 <div id="loginAlert"></div>
                 <form onsubmit="submitLogin(event)">
                     <div class="mb-3">
-                        <label class="form-label small fw-semibold">Email Address</label>
-                        <input type="email" id="loginEmail" class="form-control" required placeholder="name@organization.org">
+                        <label class="form-label small fw-semibold" for="loginEmail">Email Address</label>
+                        <input type="email" id="loginEmail" class="form-control" required placeholder="name@organization.org" autocomplete="username">
                     </div>
                     <div class="mb-3">
-                        <label class="form-label small fw-semibold">Password</label>
-                        <input type="password" id="loginPassword" class="form-control" required placeholder="Enter password">
+                        <label class="form-label small fw-semibold" for="loginPassword">Password</label>
+                        <input type="password" id="loginPassword" class="form-control" required placeholder="Enter password" autocomplete="current-password">
                     </div>
-                    <button type="submit" class="btn btn-fb w-100">Sign In</button>
+                    <button type="submit" id="loginSubmitBtn" class="btn btn-fb w-100">Sign In</button>
                 </form>
+                <div class="d-flex justify-content-between small mt-3">
+                    <a href="/forgot-password">Forgot password?</a>
+                    <button type="button" class="btn btn-link p-0 small" onclick="resendVerification()">Resend verification</button>
+                </div>
+                <div id="resendHint" class="small text-secondary d-none mt-2">Enter the email on your account, then use Resend verification.</div>
 
                 <hr class="my-4">
                 <div class="small fw-semibold text-secondary mb-2">Quick Demo Role Sign-In (Seeded Accounts)</div>
@@ -40,8 +45,21 @@
 
 {% block scripts %}
 <script>
+function handleLoginResult(res, redirectUrl) {
+    if (res.ok && res.body.data && res.body.data.token && res.body.data.user) {
+        localStorage.setItem("foodbridge_token", res.body.data.token);
+        window.location.href = redirectUrl || `/dashboard/${res.body.data.user.role}`;
+        return;
+    }
+    const code = res.body.error && res.body.error.code;
+    fbAlert("loginAlert", fbAuthErrorMessage(res, "Sign in failed."), false);
+    document.getElementById("resendHint").classList.toggle("d-none", code !== "EMAIL_UNVERIFIED");
+}
+
 async function submitLogin(e) {
     e.preventDefault();
+    const btn = document.getElementById("loginSubmitBtn");
+    btn.disabled = true;
     const res = await fbApi("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({
@@ -49,25 +67,30 @@ async function submitLogin(e) {
             password: document.getElementById("loginPassword").value
         })
     });
-    if (res.ok && res.body.success) {
-        localStorage.setItem("foodbridge_token", res.body.data.token);
-        window.location.href = `/dashboard/${res.body.data.user.role}`;
-    } else {
-        fbAlert("loginAlert", res.body.message || "Sign in failed.", false);
-    }
+    btn.disabled = false;
+    handleLoginResult(res);
 }
 
 async function demoSignIn(email, password, redirectUrl) {
+    document.getElementById("loginEmail").value = email;
     const res = await fbApi("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password })
     });
-    if (res.ok && res.body.success) {
-        localStorage.setItem("foodbridge_token", res.body.data.token);
-        window.location.href = redirectUrl;
-    } else {
-        fbAlert("loginAlert", res.body.message || "Demo sign in failed.", false);
+    handleLoginResult(res, redirectUrl);
+}
+
+async function resendVerification() {
+    const email = document.getElementById("loginEmail").value.trim();
+    if (!email) {
+        fbAlert("loginAlert", "Enter your email address first.", false);
+        return;
     }
+    const res = await fbApi("/api/v1/auth/resend-verification", {
+        method: "POST",
+        body: JSON.stringify({ email })
+    });
+    fbAlert("loginAlert", res.ok ? "If that account needs verification, a new email was sent (check Mailpit or the server console)." : fbAuthErrorMessage(res, "Could not resend."), res.ok);
 }
 </script>
 {% endblock %}

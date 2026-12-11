@@ -445,29 +445,36 @@ def seed_demo_data() -> None:
         db.session.add_all(categories)
         db.session.commit()
 
-    if User.query.first() is not None:
-        return
+    def upsert_demo_user(full_name, email, phone, role, password):
+        user = User.query.filter_by(email=email).first()
+        if user is None:
+            user = User(full_name=full_name, email=email, phone=phone, role=role)
+            user.set_password(password)
+            db.session.add(user)
+            db.session.flush()
+        else:
+            user.set_password(password)
+        user.full_name = full_name
+        user.phone = phone
+        user.role = role
+        user.email_verified = True
+        user.is_active = True
+        user.is_suspended = False
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        return user
 
-    donor = User(full_name="Rajesh Sharma", email="donor@foodbridge.demo", phone="+91-9800000001", role="donor", email_verified=True)
-    donor.set_password("DonorPass123")
-
-    ngo1_u = User(full_name="Meera Deshmukh", email="ngo@foodbridge.demo", phone="+91-9800000002", role="ngo", email_verified=True)
-    ngo1_u.set_password("NgoPass1234")
-
-    ngo2_u = User(full_name="Anil Joshi", email="seva@foodbridge.demo", phone="+91-9800000003", role="ngo", email_verified=True)
-    ngo2_u.set_password("NgoPass1234")
-
-    ngo3_u = User(full_name="Priya Kulkarni", email="hope@foodbridge.demo", phone="+91-9800000006", role="ngo", email_verified=True)
-    ngo3_u.set_password("NgoPass1234")
-
-    volunteer = User(full_name="Rohan Verma", email="volunteer@foodbridge.demo", phone="+91-9800000004", role="volunteer", email_verified=True)
-    volunteer.set_password("VolPass1234")
-
-    admin = User(full_name="FoodBridge Admin", email="admin@foodbridge.demo", phone="+91-9800000005", role="admin", email_verified=True)
-    admin.set_password("AdminPass123")
-
-    db.session.add_all([donor, ngo1_u, ngo2_u, ngo3_u, volunteer, admin])
+    donor = upsert_demo_user("Rajesh Sharma", "donor@foodbridge.demo", "+91-9800000001", "donor", "DonorPass123")
+    ngo1_u = upsert_demo_user("Meera Deshmukh", "ngo@foodbridge.demo", "+91-9800000002", "ngo", "NgoPass1234")
+    ngo2_u = upsert_demo_user("Anil Joshi", "seva@foodbridge.demo", "+91-9800000003", "ngo", "NgoPass1234")
+    ngo3_u = upsert_demo_user("Priya Kulkarni", "hope@foodbridge.demo", "+91-9800000006", "ngo", "NgoPass1234")
+    volunteer = upsert_demo_user("Rohan Verma", "volunteer@foodbridge.demo", "+91-9800000004", "volunteer", "VolPass1234")
+    admin = upsert_demo_user("FoodBridge Admin", "admin@foodbridge.demo", "+91-9800000005", "admin", "AdminPass123")
     db.session.flush()
+
+    if DonorProfile.query.filter_by(user_id=donor.id).first() is not None:
+        db.session.commit()
+        return
 
     db.session.add(
         DonorProfile(

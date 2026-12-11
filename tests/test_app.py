@@ -11,6 +11,7 @@ from PIL import Image
 
 from app import create_app, db
 from app.models import OutboxEmail, User
+from app.services.donation_service import seed_demo_data
 from config import validate_production_config
 from mcp_server import handle_request as mcp_handle_request
 
@@ -103,7 +104,20 @@ def test_production_config_fails_on_weak_secrets():
 
 def test_openapi_swagger_health_and_security_headers(client):
     c, _ = client
-    for route in ("/", "/login", "/register", "/donations", "/dashboard/donor", "/dashboard/ngo", "/dashboard/volunteer", "/dashboard/admin", "/api/docs"):
+    for route in (
+        "/",
+        "/login",
+        "/register",
+        "/verify-email",
+        "/forgot-password",
+        "/reset-password",
+        "/donations",
+        "/dashboard/donor",
+        "/dashboard/ngo",
+        "/dashboard/volunteer",
+        "/dashboard/admin",
+        "/api/docs",
+    ):
         r = c.get(route)
         assert r.status_code == 200
         assert r.headers.get("X-Content-Type-Options") == "nosniff"
@@ -148,6 +162,51 @@ def test_email_verification_password_policy_lockout_and_refresh_rotation(client)
     for _ in range(5):
         c.post("/api/v1/auth/login", json={"email": "alice@test.local", "password": "WrongPass1234"})
     assert c.post("/api/v1/auth/login", json={"email": "alice@test.local", "password": "ResetPass1234"}).status_code == 423
+
+
+def test_login_distinguishes_invalid_credentials_from_unverified_email(client):
+    c, app = client
+    unknown = c.post("/api/v1/auth/login", json={"email": "nobody@test.local", "password": "Whatever123"})
+    assert unknown.status_code == 401
+    assert unknown.get_json()["error"]["code"] == "INVALID_CREDENTIALS"
+
+    reg = c.post(
+        "/api/v1/auth/register",
+        json={"full_name": "Alice", "email": "alice@test.local", "password": "StrongPass123", "role": "donor"},
+    )
+    assert reg.status_code == 201
+
+    wrong = c.post("/api/v1/auth/login", json={"email": "alice@test.local", "password": "WrongPass123"})
+    assert wrong.status_code == 401
+    assert wrong.get_json()["error"]["code"] == "INVALID_CREDENTIALS"
+    assert "Invalid email or password" in wrong.get_json()["error"]["message"]
+
+    unverified = c.post("/api/v1/auth/login", json={"email": "alice@test.local", "password": "StrongPass123"})
+    assert unverified.status_code == 403
+    assert unverified.get_json()["error"]["code"] == "EMAIL_UNVERIFIED"
+
+    token = _extract_last_token(app, "alice@test.local")
+    assert c.post("/api/v1/auth/verify-email", json={"token": token}).status_code == 200
+    ok_login = c.post("/api/v1/auth/login", json={"email": "alice@test.local", "password": "StrongPass123"})
+    assert ok_login.status_code == 200
+    assert ok_login.get_json()["ok"] is True
+    assert ok_login.get_json()["data"]["token"]
+
+
+def test_seed_demo_accounts_can_login_even_if_previously_unverified(client):
+    c, app = client
+    with app.app_context():
+        leftover = User(full_name="Old Donor", email="donor@foodbridge.demo", role="donor", email_verified=False)
+        leftover.set_password("DonorPass123")
+        db.session.add(leftover)
+        db.session.commit()
+        seed_demo_data()
+        refreshed = User.query.filter_by(email="donor@foodbridge.demo").first()
+        assert refreshed.email_verified is True
+
+    login = c.post("/api/v1/auth/login", json={"email": "donor@foodbridge.demo", "password": "DonorPass123"})
+    assert login.status_code == 200, login.get_json()
+    assert login.get_json()["data"]["user"]["role"] == "donor"
 
 
 def test_donor_ngo_verification_geo_pagination_reports_and_privacy(client):
