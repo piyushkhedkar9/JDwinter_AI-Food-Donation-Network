@@ -1,7 +1,7 @@
 import os
 from typing import Any, Dict, Optional
 
-from flask import Flask, send_from_directory
+from flask import Flask, jsonify, send_from_directory
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_migrate import Migrate
@@ -30,6 +30,11 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     migrate.init_app(app, db)
     limiter.init_app(app)
 
+    from app import models  # noqa: F401
+    from app.api.v1 import api_v1, build_openapi_spec
+    from app.cli import register_cli
+    from app.routes.web import web
+
     @app.after_request
     def apply_security_headers(response):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -55,21 +60,28 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         resp.headers["X-Content-Type-Options"] = "nosniff"
         return resp
 
-    from app.cli import register_cli
-    from app.routes.api import api
-    from app.routes.web import web
+    @app.route("/api/openapi.json")
+    def openapi_json():
+        return jsonify(build_openapi_spec(app))
 
-    register_cli(app)
-    app.register_blueprint(web)
-    app.register_blueprint(api, url_prefix="/api/v1")
+    @app.route("/api/docs")
+    def swagger_docs():
+        return (
+            "<!doctype html><html><head><title>FoodBridge API Docs</title>"
+            "<link rel='stylesheet' href='https://unpkg.com/swagger-ui-dist@5/swagger-ui.css'></head>"
+            "<body><div id='swagger-ui'></div>"
+            "<script src='https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js'></script>"
+            "<script>SwaggerUIBundle({url:'/api/openapi.json',dom_id:'#swagger-ui'});</script>"
+            "</body></html>"
+        )
 
     @app.route("/api/health")
     def health_alias():
-        from app.routes.api import health
+        from app.api.v1 import health
         return health()
 
-    with app.app_context():
-        from app import models  # noqa: F401
-        db.create_all()
+    register_cli(app)
+    app.register_blueprint(web)
+    app.register_blueprint(api_v1)
 
     return app

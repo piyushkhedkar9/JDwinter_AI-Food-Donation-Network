@@ -153,7 +153,7 @@ async function submitDonorDonation(e) {
     if (fileInput?.files?.length) {
         const fd = new FormData();
         fd.append("image", fileInput.files[0]);
-        const upRes = await fbApi("/api/v1/uploads/image", { method: "POST", body: fd });
+        const upRes = await fbApi("/api/v1/donations/uploads/image", { method: "POST", body: fd });
         if (!upRes.ok || !upRes.body.success) {
             fbAlert("createAlert", upRes.body.message || "Image upload failed.", false);
             return;
@@ -190,7 +190,7 @@ async function submitDonorDonation(e) {
 }
 
 async function viewDonorMatches(donationId) {
-    const res = await fbApi(`/api/v1/matches/${donationId}`);
+    const res = await fbApi(`/api/v1/donations/${donationId}/matches`);
     const box = document.getElementById("donorMatchModalBox");
     if (!res.ok || !res.body.success) return;
     const matches = res.body.data.matches || [];
@@ -234,7 +234,7 @@ async function markDonorNotesRead() {
 
 async function saveDonorProfile(e) {
     e.preventDefault();
-    const res = await fbApi("/api/v1/profile", {
+    const res = await fbApi("/api/v1/users/profile", {
         method: "PATCH",
         body: JSON.stringify({
             full_name: document.getElementById("pName").value.trim(),

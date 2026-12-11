@@ -72,7 +72,7 @@ async function volAdvance(donationId, status, pickupCode = "") {
 
 async function saveVolProfile(e) {
     e.preventDefault();
-    const res = await fbApi("/api/v1/profile", {
+    const res = await fbApi("/api/v1/users/profile", {
         method: "PATCH",
         body: JSON.stringify({
             availability_status: document.getElementById("vpAvail").value,

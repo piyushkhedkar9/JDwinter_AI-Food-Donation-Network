@@ -4,7 +4,7 @@ from flask.cli import with_appcontext
 
 from app import db
 from app.models import User
-from app.services.donation_service import seed_demo_data
+from app.services.donation_service import expire_overdue_donations, seed_demo_data
 from app.utils.security import validate_password_strength
 from app.utils.validators import validate_email
 
@@ -46,3 +46,10 @@ def register_cli(app) -> None:
         db.session.add(admin)
         db.session.commit()
         click.echo(f"Created admin account: {clean_email}")
+
+    @app.cli.command("expire-donations")
+    @with_appcontext
+    def expire_donations_command() -> None:
+        """Expire all overdue available/requested donations."""
+        count = expire_overdue_donations()
+        click.echo(f"Expired {count} overdue donation(s).")

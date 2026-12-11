@@ -135,7 +135,7 @@ async function askOpenClaw(e) {
 }
 
 async function runAdminExpirySweep() {
-    await fbApi("/api/v1/automation/run-expiry-check", { method: "POST" });
+    await fbApi("/api/v1/admin/run-expiry-check", { method: "POST" });
     loadAdminDashboard();
 }
 

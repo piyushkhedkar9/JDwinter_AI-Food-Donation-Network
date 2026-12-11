@@ -11,8 +11,16 @@ async function fbApi(url, options = {}) {
         headers["Authorization"] = `Bearer ${token}`;
     }
     const resp = await fetch(url, Object.assign({}, options, { headers, credentials: "same-origin" }));
-    const body = await resp.json().catch(() => ({ success: false, message: "Invalid server response" }));
-    return { ok: resp.ok, status: resp.status, body };
+    const raw = await resp.json().catch(() => ({ ok: false, data: null, error: { message: "Invalid server response" } }));
+    const normalized = {
+        ok: Boolean(raw.ok),
+        success: Boolean(raw.ok),
+        data: raw.data ?? null,
+        meta: raw.meta ?? null,
+        message: raw.error?.message || (raw.ok ? "Success" : "Request failed"),
+        error: raw.error ?? null,
+    };
+    return { ok: resp.ok && normalized.ok, status: resp.status, body: normalized };
 }
 
 function fbEsc(str) {

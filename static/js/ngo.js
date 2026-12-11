@@ -184,7 +184,7 @@ async function askNgoRag(e) {
 
 async function saveNgoProfile(e) {
     e.preventDefault();
-    const res = await fbApi("/api/v1/profile", {
+    const res = await fbApi("/api/v1/users/profile", {
         method: "PATCH",
         body: JSON.stringify({
             organization_name: document.getElementById("npOrg").value.trim(),

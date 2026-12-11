@@ -19,6 +19,7 @@ from app.models import (
     User,
     VolunteerProfile,
 )
+from app.repositories.donation_repo import DonationRepository
 from app.services.automation_service import emit_n8n_event
 from app.services.llm_service import classify_food_item
 from app.services.matching_agent import recommend_ngos_for_donation
@@ -278,14 +279,14 @@ def decide_request(
     if action == "accept":
         if req.status != "Pending":
             return None, "Request is no longer pending."
-        if donation.status not in ("Available", "Requested"):
-            return None, f"Donation is already {donation.status}; duplicate acceptance blocked."
 
         old_status = donation.status
         pickup_code = secrets.token_hex(3).upper()
+        if not DonationRepository.atomic_accept_donation(donation.id, pickup_code):
+            db.session.rollback()
+            return None, f"Donation is already {donation.status}; duplicate acceptance blocked."
+
         req.status = "Accepted"
-        donation.status = "Accepted"
-        donation.pickup_code = pickup_code
 
         others = DonationRequest.query.filter(
             DonationRequest.donation_id == donation.id,
@@ -350,12 +351,28 @@ def claim_pickup_assignment(assignment_id: int, volunteer: User) -> Tuple[Option
     assignment = db.session.get(PickupAssignment, assignment_id)
     if not assignment:
         return None, "Assignment not found."
-    if assignment.volunteer_id and assignment.volunteer_id != volunteer.id and volunteer.role != "admin":
+    if assignment.volunteer_id == volunteer.id:
+        return assignment, None
+    if not DonationRepository.atomic_claim_pickup(assignment_id, volunteer.id):
+        db.session.rollback()
         return None, "Assignment is already claimed by another volunteer."
-    assignment.volunteer_id = volunteer.id
     log_audit(volunteer.id, "pickup_claimed", "pickup", assignment.id, assignment.status, assignment.status, "Volunteer claimed pickup")
     db.session.commit()
     return assignment, None
+
+
+def expire_overdue_donations() -> int:
+    now = datetime.utcnow()
+    overdue = Donation.query.filter(
+        Donation.status.in_(["Available", "Requested"]),
+        Donation.pickup_deadline < now,
+    ).all()
+    for d in overdue:
+        old = d.status
+        d.status = "Expired"
+        log_audit(None, "donation_expired", "donation", d.id, old, "Expired", "Expired by scheduled sweep")
+    db.session.commit()
+    return len(overdue)
 
 
 def update_donation_status(
