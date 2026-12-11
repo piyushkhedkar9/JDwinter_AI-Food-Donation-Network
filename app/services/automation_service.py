@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import json
 import os
 from datetime import datetime
@@ -20,9 +22,9 @@ WORKFLOW_MAP = {
 
 
 def emit_n8n_event(event_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Emit a lifecycle event to n8n webhook (if configured) and record WorkflowEvent."""
+    """Emit an HMAC-signed lifecycle event to n8n webhook (if configured) and record WorkflowEvent."""
     target_url = os.getenv("N8N_WEBHOOK_URL", "").strip()
-    secret = os.getenv("N8N_WEBHOOK_SECRET", "foodbridge-n8n-secret")
+    secret = os.getenv("N8N_WEBHOOK_SECRET", "").strip()
     workflow_name = WORKFLOW_MAP.get(event_type, "foodbridge-automation")
     enriched = {
         "event": event_type,
@@ -35,13 +37,12 @@ def emit_n8n_event(event_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     response_code = None
 
     if target_url:
+        headers = {"Content-Type": "application/json"}
+        if secret:
+            sig = hmac.new(secret.encode("utf-8"), serialized.encode("utf-8"), hashlib.sha256).hexdigest()
+            headers["X-FoodBridge-Signature"] = sig
         try:
-            resp = requests.post(
-                target_url,
-                json=enriched,
-                headers={"X-FoodBridge-Secret": secret},
-                timeout=2,
-            )
+            resp = requests.post(target_url, data=serialized, headers=headers, timeout=2)
             response_code = resp.status_code
             delivery_status = "sent" if 200 <= resp.status_code < 300 else "failed"
         except Exception:
@@ -61,7 +62,6 @@ def emit_n8n_event(event_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def process_n8n_inbound_action(action: str, data: Dict[str, Any]) -> Dict[str, Any]:
-    """Process inbound n8n HTTP Request webhook actions."""
     now = datetime.utcnow()
     result: Dict[str, Any] = {"action": action}
 
@@ -113,20 +113,6 @@ def process_n8n_inbound_action(action: str, data: Dict[str, Any]) -> Dict[str, A
                 )
                 db.session.commit()
                 result["reminded_donation_id"] = donation.id
-
-    elif action == "notify_user":
-        user_id = data.get("user_id")
-        if user_id:
-            db.session.add(
-                Notification(
-                    user_id=int(user_id),
-                    title=data.get("title", "FoodBridge Workflow Alert"),
-                    message=data.get("message", "Automated update"),
-                    type=data.get("type", "automation"),
-                )
-            )
-            db.session.commit()
-            result["notified_user_id"] = int(user_id)
 
     db.session.add(
         WorkflowEvent(
