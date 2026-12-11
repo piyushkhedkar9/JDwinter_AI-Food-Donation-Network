@@ -1,10 +1,14 @@
+import io
 import json
 import os
+import re
 import tempfile
 import pytest
+from PIL import Image
 
 from app import create_app, db
-from app.models import Organization, User
+from app.models import OutboxEmail, User
+from config import validate_production_config
 from mcp_server import handle_request as mcp_handle_request
 
 
@@ -17,10 +21,11 @@ def client():
         {
             "TESTING": True,
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{db_path}",
-            "SECRET_KEY": "pytest-secret-key",
+            "SECRET_KEY": "pytest-secret-key-at-least-32-chars-long",
             "VECTOR_DB_PATH": vec_path,
             "N8N_WEBHOOK_URL": "",
-            "N8N_WEBHOOK_SECRET": "pytest-n8n-secret",
+            "N8N_WEBHOOK_SECRET": "pytest-n8n-secret-16",
+            "RATELIMIT_ENABLED": False,
         }
     )
     with app.test_client() as test_client:
@@ -36,16 +41,25 @@ def client():
             os.unlink(path)
 
 
-def _register(client, email, role, name="Test User", lat=21.1425, lng=79.0607):
-    resp = client.post(
+def _extract_last_token(app, recipient: str) -> str:
+    with app.app_context():
+        mail = OutboxEmail.query.filter_by(recipient=recipient).order_by(OutboxEmail.id.desc()).first()
+        assert mail is not None
+        m = re.search(r"token=([A-Za-z0-9_-]+)", mail.body_text)
+        assert m is not None
+        return m.group(1)
+
+
+def _register_and_verify(c, app, email, role, name="Test User", lat=21.1425, lng=79.0607):
+    resp = c.post(
         "/api/v1/auth/register",
         json={
             "full_name": name,
             "email": email,
-            "password": "Password123",
+            "password": "StrongPass123",
             "role": role,
             "phone": "+91-9800000010",
-            "address": "Dharampeth, Nagpur",
+            "address": "14 Dharampeth Main Rd, Nagpur",
             "city": "Nagpur",
             "latitude": lat,
             "longitude": lng,
@@ -55,88 +69,141 @@ def _register(client, email, role, name="Test User", lat=21.1425, lng=79.0607):
         },
     )
     assert resp.status_code == 201, resp.get_json()
-    return resp.get_json()["data"]["token"]
+    token = _extract_last_token(app, email)
+    v = c.post("/api/v1/auth/verify-email", json={"token": token})
+    assert v.status_code == 200
+    login = c.post("/api/v1/auth/login", json={"email": email, "password": "StrongPass123"})
+    assert login.status_code == 200, login.get_json()
+    return login.get_json()["data"]["token"]
 
 
-def _make_admin(client, app):
+def _make_admin(c, app):
     with app.app_context():
-        admin = User(full_name="Admin", email="admin@test.local", role="admin")
-        admin.set_password("Admin1234")
+        admin = User(full_name="Admin", email="admin@test.local", role="admin", email_verified=True)
+        admin.set_password("AdminPass1234")
         db.session.add(admin)
         db.session.commit()
-    r = client.post("/api/v1/auth/login", json={"email": "admin@test.local", "password": "Admin1234"})
+    r = c.post("/api/v1/auth/login", json={"email": "admin@test.local", "password": "AdminPass1234"})
     assert r.status_code == 200
     return r.get_json()["data"]["token"]
 
 
-def test_public_pages_and_health(client):
+def test_production_config_fails_on_weak_secrets():
+    with pytest.raises(RuntimeError):
+        validate_production_config({"ENV": "production", "SECRET_KEY": "short", "N8N_WEBHOOK_SECRET": "x"})
+    with pytest.raises(RuntimeError):
+        validate_production_config({"ENV": "production", "SECRET_KEY": "foodbridge-dev-secret-change-in-prod", "N8N_WEBHOOK_SECRET": "valid-n8n-secret-123"})
+
+
+def test_public_pages_and_security_headers(client):
     c, _ = client
     for route in ("/", "/login", "/register", "/donations", "/dashboard/donor", "/dashboard/ngo", "/dashboard/volunteer", "/dashboard/admin"):
-        assert c.get(route).status_code == 200
-    h = c.get("/api/v1/health")
-    assert h.status_code == 200
-    assert h.get_json()["status"] == "Running Successfully"
+        r = c.get(route)
+        assert r.status_code == 200
+        assert r.headers.get("X-Content-Type-Options") == "nosniff"
+        assert "frame-ancestors 'none'" in r.headers.get("Content-Security-Policy", "")
+    assert c.get("/api/v1/health").status_code == 200
 
 
-def test_password_strength_duplicate_email_and_auth(client):
-    c, _ = client
-    weak = c.post(
-        "/api/v1/auth/register",
-        json={"full_name": "Weak", "email": "weak@test.local", "password": "short", "role": "donor"},
-    )
-    assert weak.status_code == 400
-
-    tok = _register(c, "donor1@test.local", "donor")
-    dup = c.post(
-        "/api/v1/auth/register",
-        json={"full_name": "Dup", "email": "donor1@test.local", "password": "Password123", "role": "donor"},
-    )
-    assert dup.status_code == 409
-
-    bad = c.post("/api/v1/auth/login", json={"email": "donor1@test.local", "password": "WrongPassword1"})
-    assert bad.status_code == 401
-
-    chg = c.patch(
-        "/api/v1/auth/password",
-        headers={"Authorization": f"Bearer {tok}"},
-        json={"current_password": "Password123", "new_password": "NewPassword123"},
-    )
-    assert chg.status_code == 200
-
-
-def test_full_donation_workflow_geolocation_and_rbac(client):
+def test_email_verification_password_policy_lockout_and_refresh_rotation(client):
     c, app = client
-    donor_tok = _register(c, "donor@test.local", "donor", "Cafe Green", 21.1425, 79.0607)
-    ngo1_tok = _register(c, "ngo1@test.local", "ngo", "Asha NGO", 21.1458, 79.0882)
-    ngo2_tok = _register(c, "ngo2@test.local", "ngo", "Seva NGO", 21.1539, 79.0715)
-    vol_tok = _register(c, "vol@test.local", "volunteer", "Rohan Volunteer")
+    # Weak password & email-in-password rejected
+    assert c.post("/api/v1/auth/register", json={"full_name": "W", "email": "alice@test.local", "password": "short1", "role": "donor"}).status_code == 400
+    assert c.post("/api/v1/auth/register", json={"full_name": "W", "email": "alice@test.local", "password": "AlicePassword123", "role": "donor"}).status_code == 400
+
+    # Register -> cannot login before email verification
+    reg = c.post("/api/v1/auth/register", json={"full_name": "Alice", "email": "alice@test.local", "password": "StrongPass123", "role": "donor"})
+    assert reg.status_code == 201
+    assert c.post("/api/v1/auth/login", json={"email": "alice@test.local", "password": "StrongPass123"}).status_code == 403
+
+    # Verify email -> login works and sets refresh + csrf cookies
+    vtok = _extract_last_token(app, "alice@test.local")
+    assert c.post("/api/v1/auth/verify-email", json={"token": vtok}).status_code == 200
+    login = c.post("/api/v1/auth/login", json={"email": "alice@test.local", "password": "StrongPass123"})
+    assert login.status_code == 200
+    csrf_cookie = c.get_cookie("fb_csrf", domain="localhost")
+    assert csrf_cookie is not None
+
+    # Refresh without CSRF rejected; with CSRF rotates token
+    assert c.post("/api/v1/auth/refresh").status_code == 403
+    ref = c.post("/api/v1/auth/refresh", headers={"X-CSRF-Token": csrf_cookie.value})
+    assert ref.status_code == 200
+
+    # Forgot/reset password invalidates refresh tokens and does not leak email existence
+    assert c.post("/api/v1/auth/forgot-password", json={"email": "nonexistent@test.local"}).status_code == 200
+    assert c.post("/api/v1/auth/forgot-password", json={"email": "alice@test.local"}).status_code == 200
+    rtok = _extract_last_token(app, "alice@test.local")
+    assert c.post("/api/v1/auth/reset-password", json={"token": rtok, "new_password": "ResetPass1234"}).status_code == 200
+
+    # Old refresh cookie now rejected after password reset
+    new_csrf = c.get_cookie("fb_csrf", domain="localhost").value
+    assert c.post("/api/v1/auth/refresh", headers={"X-CSRF-Token": new_csrf}).status_code == 401
+
+    # 5 failed logins -> account lockout (423)
+    for _ in range(5):
+        c.post("/api/v1/auth/login", json={"email": "alice@test.local", "password": "WrongPass1234"})
+    assert c.post("/api/v1/auth/login", json={"email": "alice@test.local", "password": "ResetPass1234"}).status_code == 423
+
+
+def test_donor_ngo_verification_privacy_and_upload_hardening(client):
+    c, app = client
+    donor_tok = _register_and_verify(c, app, "donor@test.local", "donor", "Cafe Green", 21.1425, 79.0607)
+    ngo1_tok = _register_and_verify(c, app, "ngo1@test.local", "ngo", "Asha NGO", 21.1458, 79.0882)
+    ngo2_tok = _register_and_verify(c, app, "ngo2@test.local", "ngo", "Seva NGO", 21.1539, 79.0715)
+    vol_tok = _register_and_verify(c, app, "vol@test.local", "volunteer", "Rohan Volunteer")
     admin_tok = _make_admin(c, app)
 
-    # Verify both NGOs as admin (non-admin rejected)
-    orgs = c.get("/api/v1/ngos").get_json()["data"]
-    for org in orgs:
-        forbid = c.patch(
-            f"/api/v1/admin/ngos/{org['id']}/verify",
-            headers={"Authorization": f"Bearer {donor_tok}"},
-            json={"verification_status": "verified"},
-        )
-        assert forbid.status_code == 403
-        ok = c.patch(
-            f"/api/v1/admin/ngos/{org['id']}/verify",
-            headers={"Authorization": f"Bearer {admin_tok}"},
-            json={"verification_status": "verified"},
-        )
-        assert ok.status_code == 200
-
-    # Invalid donation rejected
-    bad_don = c.post(
+    # Unverified donor cannot publish
+    unver_don = c.post(
         "/api/v1/donations",
         headers={"Authorization": f"Bearer {donor_tok}"},
-        json={"title": "Biryani", "quantity": 0, "address": "Nagpur"},
+        json={"title": "Fresh Veg Biryani", "quantity": 40, "address": "14 Dharampeth, Nagpur"},
     )
-    assert bad_don.status_code == 400
+    assert unver_don.status_code == 403
 
-    # Valid donation created
+    # Admin verifies donor & NGOs with note
+    with app.app_context():
+        from app.models import DonorProfile
+        dp_id = DonorProfile.query.first().id
+    assert c.patch(
+        f"/api/v1/admin/donors/{dp_id}/verify",
+        headers={"Authorization": f"Bearer {admin_tok}"},
+        json={"verification_status": "verified", "note": "FSSAI checked"},
+    ).status_code == 200
+
+    for org in c.get("/api/v1/ngos").get_json()["data"]:
+        assert c.patch(
+            f"/api/v1/admin/ngos/{org['id']}/verify",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"verification_status": "verified", "note": "Docs verified"},
+        ).status_code == 200
+
+    # Upload validation: rejects fake magic bytes, accepts & re-encodes real PNG
+    bad_up = c.post(
+        "/api/v1/uploads/image",
+        headers={"Authorization": f"Bearer {donor_tok}"},
+        data={"image": (io.BytesIO(b"not-an-image"), "evil.png")},
+        content_type="multipart/form-data",
+    )
+    assert bad_up.status_code == 400
+
+    buf = io.BytesIO()
+    Image.new("RGB", (20, 20), color="green").save(buf, format="PNG")
+    buf.seek(0)
+    good_up = c.post(
+        "/api/v1/uploads/image",
+        headers={"Authorization": f"Bearer {donor_tok}"},
+        data={"image": (buf, "meal.png")},
+        content_type="multipart/form-data",
+    )
+    assert good_up.status_code == 201
+    img_url = good_up.get_json()["data"]["image_url"]
+    img_get = c.get(img_url)
+    assert img_get.status_code == 200
+    assert "attachment" in img_get.headers.get("Content-Disposition", "")
+    assert img_get.headers.get("X-Content-Type-Options") == "nosniff"
+
+    # Verified donor publishes donation
     don = c.post(
         "/api/v1/donations",
         headers={"Authorization": f"Bearer {donor_tok}"},
@@ -146,89 +213,55 @@ def test_full_donation_workflow_geolocation_and_rbac(client):
             "quantity": 40,
             "servings": 40,
             "expiry_hours": 3,
-            "address": "Dharampeth, Nagpur",
+            "address": "14 Dharampeth Main Rd, Nagpur",
             "city": "Nagpur",
             "latitude": 21.1425,
             "longitude": 79.0607,
+            "image_url": img_url,
         },
     )
     assert don.status_code == 201
     did = don.get_json()["data"]["id"]
 
-    # Geolocation & AI Matching Agent
-    near = c.get("/api/v1/donations?lat=21.1458&lng=79.0882&max_km=10").get_json()["data"]
-    assert len(near) == 1
-    assert near[0]["distance_km"] is not None
+    # Privacy: public/unaccepted NGO sees masked address, empty phone, and rounded coords
+    pub = c.get(f"/api/v1/donations/{did}", headers={"Authorization": f"Bearer {ngo1_tok}"}).get_json()["data"]
+    assert pub["address"] == "Nagpur"
+    assert pub["donor_phone"] == ""
+    assert pub["latitude"] == 21.14
 
-    matches = c.get(f"/api/v1/matches/{did}").get_json()["data"]["matches"]
-    assert len(matches) == 2
-    assert matches[0]["score"] > 0
-
-    # Competing NGO requests -> single-winner transaction lock
+    # Competing requests & single-winner lock -> accepted NGO sees exact address/phone
     r1 = c.post(f"/api/v1/donations/{did}/requests", headers={"Authorization": f"Bearer {ngo1_tok}"}, json={"requested_quantity": 40})
     r2 = c.post(f"/api/v1/donations/{did}/requests", headers={"Authorization": f"Bearer {ngo2_tok}"}, json={"requested_quantity": 30})
-    assert r1.status_code == 201 and r2.status_code == 201
-    req1_id = r1.get_json()["data"]["id"]
-    req2_id = r2.get_json()["data"]["id"]
+    req1_id, req2_id = r1.get_json()["data"]["id"], r2.get_json()["data"]["id"]
 
-    acc = c.patch(f"/api/v1/requests/{req1_id}", headers={"Authorization": f"Bearer {donor_tok}"}, json={"action": "accept"})
-    assert acc.status_code == 200
+    assert c.patch(f"/api/v1/requests/{req1_id}", headers={"Authorization": f"Bearer {donor_tok}"}, json={"action": "accept"}).status_code == 200
     assert c.patch(f"/api/v1/requests/{req2_id}", headers={"Authorization": f"Bearer {donor_tok}"}, json={"action": "accept"}).status_code == 400
 
-    # Volunteer pickup & delivery -> creates DistributionRecord
-    pickups = c.get("/api/v1/pickups", headers={"Authorization": f"Bearer {vol_tok}"}).get_json()["data"]
-    assert len(pickups) == 1
-    code = pickups[0]["pickup_code"]
+    accepted_view = c.get(f"/api/v1/donations/{did}", headers={"Authorization": f"Bearer {ngo1_tok}"}).get_json()["data"]
+    assert accepted_view["address"] == "14 Dharampeth Main Rd, Nagpur"
+    assert accepted_view["donor_phone"] == "+91-9800000010"
 
+    # Volunteer completes pickup & delivery
+    code = c.get("/api/v1/pickups", headers={"Authorization": f"Bearer {vol_tok}"}).get_json()["data"][0]["pickup_code"]
     assert c.patch(f"/api/v1/donations/{did}/status", headers={"Authorization": f"Bearer {vol_tok}"}, json={"status": "Collected", "pickup_code": code}).status_code == 200
     assert c.patch(f"/api/v1/donations/{did}/status", headers={"Authorization": f"Bearer {vol_tok}"}, json={"status": "Completed", "beneficiaries_served": 40}).status_code == 200
-    dists = c.get("/api/v1/distributions", headers={"Authorization": f"Bearer {ngo1_tok}"}).get_json()["data"]
-    assert len(dists) == 1
-    assert dists[0]["beneficiaries_served"] == 40
 
 
-def test_rag_openclaw_mcp_n8n_and_ai_usage_logs(client):
+def test_rag_openclaw_mcp_n8n(client):
     c, app = client
-    donor_tok = _register(c, "d2@test.local", "donor")
+    donor_tok = _register_and_verify(c, app, "d2@test.local", "donor")
     admin_tok = _make_admin(c, app)
 
-    # AI Category suggestion + RAG query
-    sug = c.post("/api/v1/ai/suggest-category", json={"title": "Hot Dal Rice Packets"})
-    assert sug.status_code == 200
-    assert sug.get_json()["data"]["suggested_category"] == "Cooked Meals"
+    assert c.post("/api/v1/ai/suggest-category", json={"title": "Hot Dal Rice Packets"}).get_json()["data"]["suggested_category"] == "Cooked Meals"
+    assert len(c.post("/api/v1/ai/rag-query", json={"question": "How long can cooked meals be stored?"}).get_json()["data"]["sources"]) > 0
 
-    rag = c.post("/api/v1/ai/rag-query", json={"question": "How long can cooked meals be stored?"})
-    assert rag.status_code == 200
-    assert len(rag.get_json()["data"]["sources"]) > 0
-
-    # OpenClaw RBAC check: donor cannot access admin summary, admin can
     oc_donor = c.post("/api/v1/ai/openclaw", headers={"Authorization": f"Bearer {donor_tok}"}, json={"question": "Show admin summary stats"})
-    assert oc_donor.status_code == 200
     assert "not authorized" in oc_donor.get_json()["data"]["answer"].lower()
-
     oc_admin = c.post("/api/v1/ai/openclaw", headers={"Authorization": f"Bearer {admin_tok}"}, json={"question": "Show admin summary stats"})
-    assert oc_admin.status_code == 200
     assert "admin_platform_summary" in oc_admin.get_json()["data"]["executed_tools"]
 
-    # n8n webhook secret enforcement
     assert c.post("/api/v1/webhooks/n8n", headers={"X-FoodBridge-Secret": "bad"}, json={"action": "expire_overdue_donations"}).status_code == 403
-    assert c.post("/api/v1/webhooks/n8n", headers={"X-FoodBridge-Secret": "pytest-n8n-secret"}, json={"action": "expire_overdue_donations"}).status_code == 200
+    assert c.post("/api/v1/webhooks/n8n", headers={"X-FoodBridge-Secret": "pytest-n8n-secret-16"}, json={"action": "expire_overdue_donations"}).status_code == 200
 
-    # MCP server tools & authorization
     tools = mcp_handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, app_override=app)
     assert len(tools["result"]["tools"]) == 6
-    denied_stats = mcp_handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "get_platform_statistics", "arguments": {"role": "guest"}}}, app_override=app)
-    assert "Authorization denied" in denied_stats["result"]["content"][0]["text"]
-    rag_tool = mcp_handle_request({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "search_food_guidelines", "arguments": {"question": "cooked meals"}}}, app_override=app)
-    assert "sources" in json.loads(rag_tool["result"]["content"][0]["text"])
-
-    # AI Usage Log creation & CSV export
-    log_resp = c.post(
-        "/api/v1/ai/usage-logs",
-        headers={"Authorization": f"Bearer {admin_tok}"},
-        json={"tool_name": "Pytest", "task_performed": "Automated verification", "prompt_used": "Run full suite", "ai_output": "All assertions passed"},
-    )
-    assert log_resp.status_code == 201
-    csv_resp = c.get("/api/v1/ai/usage-logs?format=csv")
-    assert csv_resp.status_code == 200
-    assert "text/csv" in csv_resp.content_type

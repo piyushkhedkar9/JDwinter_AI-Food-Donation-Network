@@ -26,11 +26,12 @@ python run.py
 ```
 Open `http://127.0.0.1:5000` in your browser.
 
-### Demo Accounts (Seeded on First Run)
-- **Donor (Restaurant):** `donor@foodbridge.demo` / `Donor@123`
-- **Verified NGO:** `ngo@foodbridge.demo` / `Ngo@1234`
-- **Volunteer:** `volunteer@foodbridge.demo` / `Vol@1234`
-- **Admin:** `admin@foodbridge.demo` / `Admin@123`
+### Local Development Seeding & Admin Setup
+```bat
+flask --app run seed-demo
+flask --app run create-admin
+```
+*(Demo seeding refuses to run when `ENV=production`.)*
 
 ## Running Automated Tests (Pytest)
 ```bat

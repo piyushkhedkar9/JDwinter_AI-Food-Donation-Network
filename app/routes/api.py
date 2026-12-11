@@ -1,12 +1,13 @@
 import csv
 import io
 import os
-from datetime import datetime
-from typing import Any, Dict
+import secrets
+from datetime import datetime, timedelta
+from typing import Any, Dict, Optional
 
-from flask import Blueprint, Response, current_app, g, jsonify, request, session
+from flask import Blueprint, Response, current_app, g, jsonify, make_response, request
 
-from app import db
+from app import db, limiter
 from app.models import (
     AIInteractionHistory,
     AIUsageLog,
@@ -17,10 +18,12 @@ from app.models import (
     Donation,
     DonationRequest,
     DonorProfile,
+    EmailToken,
     NGOProfile,
     Notification,
     Organization,
     PickupAssignment,
+    RefreshToken,
     Review,
     User,
     VolunteerProfile,
@@ -37,22 +40,41 @@ from app.services.donation_service import (
     update_donation,
     update_donation_status,
 )
+from app.services.email_service import send_password_reset_email, send_verification_email
 from app.services.matching_agent import haversine_km, recommend_ngos_for_donation
 from app.services.openclaw_service import run_openclaw_assistant
 from app.services.rag_service import query_rag, suggest_donation_ai_metadata
 from app.utils.security import (
     auth_required,
-    check_login_rate_limit,
+    clear_auth_cookies,
     current_authenticated_user,
-    generate_auth_token,
+    generate_access_token,
+    hash_token,
+    issue_refresh_token,
     json_response,
-    reset_login_rate_limit,
+    revoke_all_user_refresh_tokens,
+    rotate_refresh_token,
+    set_auth_cookies,
     validate_and_save_image,
     validate_password_strength,
+    verify_csrf_for_cookie_auth,
 )
 from app.utils.validators import validate_coordinates, validate_email
 
 api = Blueprint("api", __name__)
+
+
+def _can_see_donation_contact(user: Optional[User], donation: Donation) -> bool:
+    if not user:
+        return False
+    if user.role == "admin" or user.id == donation.donor_id:
+        return True
+    if donation.assignment and donation.assignment.volunteer_id == user.id:
+        return True
+    accepted = DonationRequest.query.filter_by(
+        donation_id=donation.id, receiver_id=user.id, status="Accepted"
+    ).first()
+    return accepted is not None
 
 
 @api.route("/health", methods=["GET"])
@@ -82,6 +104,7 @@ def health():
 # ---------------- AUTHENTICATION & PROFILES ----------------
 
 @api.route("/auth/register", methods=["POST"])
+@limiter.limit("10 per minute")
 def register():
     payload = request.get_json(silent=True) or {}
     full_name = (payload.get("full_name") or "").strip()
@@ -92,7 +115,7 @@ def register():
     if not full_name or not validate_email(email):
         return json_response(False, "Full name and valid email address are required.", None, 400)
 
-    pw_err = validate_password_strength(password)
+    pw_err = validate_password_strength(password, email)
     if pw_err:
         return json_response(False, pw_err, None, 400)
 
@@ -111,6 +134,7 @@ def register():
         email=email,
         phone=(payload.get("phone") or "").strip(),
         role=role,
+        email_verified=False,
     )
     user.set_password(password)
     db.session.add(user)
@@ -130,7 +154,7 @@ def register():
                 city=city,
                 latitude=lat,
                 longitude=lng,
-                verification_status="verified",
+                verification_status="pending",
             )
         )
     elif role == "ngo":
@@ -168,53 +192,220 @@ def register():
             )
         )
 
+    raw_verify_token = secrets.token_urlsafe(32)
+    db.session.add(
+        EmailToken(
+            user_id=user.id,
+            token_hash=hash_token(raw_verify_token),
+            purpose="verify_email",
+            expires_at=datetime.utcnow() + timedelta(hours=24),
+        )
+    )
     log_audit(user.id, "user_registered", "user", user.id, "", role, f"Registered {email}")
     db.session.commit()
 
-    session.permanent = True
-    session["user_id"] = user.id
-    token = generate_auth_token(user)
+    send_verification_email(user.email, user.full_name, raw_verify_token)
     return json_response(
         True,
-        "Account registered successfully.",
-        {"user": user.to_dict(include_private=True), "token": token},
+        "Account registered. Please verify your email address before signing in.",
+        {"user": user.to_dict(include_private=True)},
         201,
     )
 
 
+@api.route("/auth/verify-email", methods=["POST"])
+@limiter.limit("20 per minute")
+def verify_email():
+    payload = request.get_json(silent=True) or {}
+    raw_token = (payload.get("token") or request.args.get("token") or "").strip()
+    if not raw_token:
+        return json_response(False, "Verification token is required.", None, 400)
+
+    record = EmailToken.query.filter_by(
+        token_hash=hash_token(raw_token), purpose="verify_email"
+    ).first()
+    if not record or record.used_at is not None or record.expires_at < datetime.utcnow():
+        return json_response(False, "Verification token is invalid or expired.", None, 400)
+
+    user = db.session.get(User, record.user_id)
+    if not user:
+        return json_response(False, "User not found.", None, 404)
+
+    user.email_verified = True
+    record.used_at = datetime.utcnow()
+    log_audit(user.id, "email_verified", "user", user.id, "", "verified", user.email)
+    db.session.commit()
+    return json_response(True, "Email verified successfully. You may now sign in.")
+
+
+@api.route("/auth/resend-verification", methods=["POST"])
+@limiter.limit("3 per minute")
+def resend_verification():
+    payload = request.get_json(silent=True) or {}
+    email = (payload.get("email") or "").strip().lower()
+    user = User.query.filter_by(email=email).first() if email else None
+    if user and not user.email_verified:
+        raw_token = secrets.token_urlsafe(32)
+        db.session.add(
+            EmailToken(
+                user_id=user.id,
+                token_hash=hash_token(raw_token),
+                purpose="verify_email",
+                expires_at=datetime.utcnow() + timedelta(hours=24),
+            )
+        )
+        db.session.commit()
+        send_verification_email(user.email, user.full_name, raw_token)
+    return json_response(True, "If your account requires verification, a new link has been sent.")
+
+
 @api.route("/auth/login", methods=["POST"])
+@limiter.limit("15 per minute")
 def login():
     payload = request.get_json(silent=True) or {}
     email = (payload.get("email") or "").strip().lower()
     password = payload.get("password") or ""
-    rate_key = f"{request.remote_addr or 'local'}:{email}"
-
-    if not check_login_rate_limit(rate_key):
-        return json_response(False, "Too many login attempts. Please wait a few minutes.", None, 429)
 
     user = User.query.filter_by(email=email).first()
-    if not user or not user.check_password(password):
+    if not user:
+        log_audit(None, "login_failed", "user", 0, "", "", f"Unknown email attempt: {email}")
+        db.session.commit()
         return json_response(False, "Invalid email or password.", None, 401)
+
+    if user.is_locked():
+        return json_response(False, "Account temporarily locked due to failed attempts. Try again later.", None, 423)
+
+    if not user.check_password(password):
+        user.failed_login_attempts += 1
+        if user.failed_login_attempts >= 5:
+            user.locked_until = datetime.utcnow() + timedelta(minutes=15)
+            log_audit(user.id, "account_locked", "user", user.id, "", "locked", "5 consecutive failed logins")
+        else:
+            log_audit(user.id, "login_failed", "user", user.id, "", "", "Invalid password")
+        db.session.commit()
+        return json_response(False, "Invalid email or password.", None, 401)
+
     if user.is_suspended or not user.is_active:
         return json_response(False, "Account is suspended or inactive.", None, 403)
 
-    reset_login_rate_limit(rate_key)
-    session.permanent = True
-    session["user_id"] = user.id
-    token = generate_auth_token(user)
+    if user.role in ("donor", "ngo", "volunteer") and not user.email_verified:
+        return json_response(False, "Please verify your email address before signing in.", None, 403)
+
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    access_token = generate_access_token(user)
+    refresh_token = issue_refresh_token(user)
     log_audit(user.id, "user_login", "user", user.id, "", user.role, "Authenticated")
     db.session.commit()
-    return json_response(
-        True,
-        "Logged in successfully.",
-        {"user": user.to_dict(include_private=True), "token": token},
+
+    resp = make_response(
+        jsonify({
+            "success": True,
+            "message": "Logged in successfully.",
+            "data": {"user": user.to_dict(include_private=True), "token": access_token},
+        }),
+        200,
     )
+    set_auth_cookies(resp, refresh_token)
+    return resp
+
+
+@api.route("/auth/refresh", methods=["POST"])
+@limiter.limit("30 per minute")
+def refresh():
+    csrf_err = verify_csrf_for_cookie_auth()
+    if csrf_err:
+        return json_response(False, csrf_err, None, 403)
+
+    raw_refresh = request.cookies.get("fb_refresh", "")
+    user, new_refresh, err = rotate_refresh_token(raw_refresh)
+    if err or not user or not new_refresh:
+        resp = make_response(jsonify({"success": False, "message": err or "Unauthorized", "data": None}), 401)
+        clear_auth_cookies(resp)
+        return resp
+
+    access_token = generate_access_token(user)
+    resp = make_response(
+        jsonify({
+            "success": True,
+            "message": "Token refreshed.",
+            "data": {"token": access_token, "user": user.to_dict(include_private=True)},
+        }),
+        200,
+    )
+    set_auth_cookies(resp, new_refresh)
+    return resp
 
 
 @api.route("/auth/logout", methods=["POST"])
 def logout():
-    session.pop("user_id", None)
-    return json_response(True, "Logged out successfully.")
+    raw_refresh = request.cookies.get("fb_refresh", "")
+    if raw_refresh:
+        csrf_err = verify_csrf_for_cookie_auth()
+        if csrf_err:
+            return json_response(False, csrf_err, None, 403)
+        rec = RefreshToken.query.filter_by(token_hash=hash_token(raw_refresh)).first()
+        if rec and rec.revoked_at is None:
+            rec.revoked_at = datetime.utcnow()
+            db.session.commit()
+
+    resp = make_response(jsonify({"success": True, "message": "Logged out successfully.", "data": None}), 200)
+    clear_auth_cookies(resp)
+    return resp
+
+
+@api.route("/auth/forgot-password", methods=["POST"])
+@limiter.limit("5 per minute")
+def forgot_password():
+    payload = request.get_json(silent=True) or {}
+    email = (payload.get("email") or "").strip().lower()
+    user = User.query.filter_by(email=email).first() if email else None
+    if user:
+        raw_token = secrets.token_urlsafe(32)
+        db.session.add(
+            EmailToken(
+                user_id=user.id,
+                token_hash=hash_token(raw_token),
+                purpose="reset_password",
+                expires_at=datetime.utcnow() + timedelta(minutes=30),
+            )
+        )
+        db.session.commit()
+        send_password_reset_email(user.email, user.full_name, raw_token)
+    return json_response(True, "If an account exists for that email, a password reset link has been sent.")
+
+
+@api.route("/auth/reset-password", methods=["POST"])
+@limiter.limit("10 per minute")
+def reset_password():
+    payload = request.get_json(silent=True) or {}
+    raw_token = (payload.get("token") or "").strip()
+    new_pw = payload.get("new_password") or ""
+    if not raw_token:
+        return json_response(False, "Reset token is required.", None, 400)
+
+    record = EmailToken.query.filter_by(
+        token_hash=hash_token(raw_token), purpose="reset_password"
+    ).first()
+    if not record or record.used_at is not None or record.expires_at < datetime.utcnow():
+        return json_response(False, "Reset token is invalid or expired.", None, 400)
+
+    user = db.session.get(User, record.user_id)
+    if not user:
+        return json_response(False, "User not found.", None, 404)
+
+    pw_err = validate_password_strength(new_pw, user.email)
+    if pw_err:
+        return json_response(False, pw_err, None, 400)
+
+    user.set_password(new_pw)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    record.used_at = datetime.utcnow()
+    revoke_all_user_refresh_tokens(user.id)
+    log_audit(user.id, "password_reset", "user", user.id, "", "", "Password reset and all sessions revoked")
+    db.session.commit()
+    return json_response(True, "Password reset successfully. Please sign in with your new password.")
 
 
 @api.route("/auth/me", methods=["GET"])
@@ -233,10 +424,11 @@ def change_password():
     new_pw = payload.get("new_password") or ""
     if not g.current_user.check_password(current_pw):
         return json_response(False, "Current password is incorrect.", None, 400)
-    pw_err = validate_password_strength(new_pw)
+    pw_err = validate_password_strength(new_pw, g.current_user.email)
     if pw_err:
         return json_response(False, pw_err, None, 400)
     g.current_user.set_password(new_pw)
+    revoke_all_user_refresh_tokens(g.current_user.id)
     log_audit(g.current_user.id, "password_changed", "user", g.current_user.id, "", "", "Password rotated")
     db.session.commit()
     return json_response(True, "Password updated securely.")
@@ -339,7 +531,7 @@ def list_donations():
         if max_km is not None and dist is not None and dist > max_km:
             continue
 
-        can_see_contact = bool(user and (user.role in ("admin", "volunteer") or user.id == d.donor_id))
+        can_see_contact = _can_see_donation_contact(user, d)
         row = d.to_dict(include_contact=can_see_contact)
         row["distance_km"] = dist
         items.append(row)
@@ -353,7 +545,8 @@ def publish_donation():
     payload = request.get_json(silent=True) or {}
     donation, err = create_donation(g.current_user, payload)
     if err:
-        return json_response(False, err, None, 400)
+        status_code = 403 if "verified by an admin" in err else 400
+        return json_response(False, err, None, status_code)
     return json_response(True, "Donation created successfully.", donation.to_dict(include_contact=True), 201)
 
 
@@ -363,7 +556,7 @@ def get_donation(donation_id: int):
     if not donation:
         return json_response(False, "Donation not found.", None, 404)
     user = current_authenticated_user()
-    include_contact = bool(user and (user.role in ("admin", "volunteer") or user.id == donation.donor_id))
+    include_contact = _can_see_donation_contact(user, donation)
     data = donation.to_dict(include_contact=include_contact)
     if user and (user.id == donation.donor_id or user.role == "admin"):
         data["requests"] = [r.to_dict() for r in donation.requests]
@@ -748,16 +941,18 @@ def verify_ngo(org_id: int):
         return json_response(False, "Organization not found.", None, 404)
     payload = request.get_json(silent=True) or {}
     status = (payload.get("verification_status") or "verified").strip().lower()
+    note = (payload.get("note") or "").strip()
     if status not in ("verified", "rejected", "pending"):
         return json_response(False, "Invalid verification status.", None, 400)
     old = org.verification_status
     org.verification_status = status
-    log_audit(g.current_user.id, "ngo_verification", "organization", org.id, old, status, org.organization_name)
+    org.verification_note = note
+    log_audit(g.current_user.id, "ngo_verification", "organization", org.id, old, status, note or org.organization_name)
     db.session.add(
         Notification(
             user_id=org.user_id,
             title="Organization Verification Update",
-            message=f"{org.organization_name} verification status updated to: {status}.",
+            message=f"{org.organization_name} verification status updated to: {status}." + (f" Note: {note}" if note else ""),
             type="info",
         )
     )
@@ -773,10 +968,21 @@ def verify_donor_profile(donor_profile_id: int):
         return json_response(False, "Donor profile not found.", None, 404)
     payload = request.get_json(silent=True) or {}
     status = (payload.get("verification_status") or "verified").strip().lower()
+    note = (payload.get("note") or "").strip()
     if status not in ("verified", "rejected", "pending"):
         return json_response(False, "Invalid status.", None, 400)
+    old = dp.verification_status
     dp.verification_status = status
-    log_audit(g.current_user.id, "donor_verification", "donor_profile", dp.id, "", status, dp.business_name)
+    dp.verification_note = note
+    log_audit(g.current_user.id, "donor_verification", "donor_profile", dp.id, old, status, note or dp.business_name)
+    db.session.add(
+        Notification(
+            user_id=dp.user_id,
+            title="Donor Verification Update",
+            message=f"Your donor profile ({dp.business_name}) is now: {status}." + (f" Note: {note}" if note else ""),
+            type="info",
+        )
+    )
     db.session.commit()
     return json_response(True, f"Donor profile marked {status}.", dp.to_dict(include_private=True))
 

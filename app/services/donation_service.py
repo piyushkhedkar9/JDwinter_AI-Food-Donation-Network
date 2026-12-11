@@ -59,6 +59,10 @@ def log_audit(
 
 
 def create_donation(donor: User, payload: Dict[str, Any]) -> Tuple[Optional[Donation], Optional[str]]:
+    if donor.role == "donor":
+        if not donor.donor_profile or donor.donor_profile.verification_status != "verified":
+            return None, "Your donor account must be verified by an admin before publishing donations."
+
     cleaned, err = validate_donation_payload(payload)
     if err or not cleaned:
         return None, err
@@ -427,23 +431,23 @@ def seed_demo_data() -> None:
     if User.query.first() is not None:
         return
 
-    donor = User(full_name="Rajesh Sharma", email="donor@foodbridge.demo", phone="+91-9800000001", role="donor")
-    donor.set_password("Donor@123")
+    donor = User(full_name="Rajesh Sharma", email="donor@foodbridge.demo", phone="+91-9800000001", role="donor", email_verified=True)
+    donor.set_password("DonorPass123")
 
-    ngo1_u = User(full_name="Meera Deshmukh", email="ngo@foodbridge.demo", phone="+91-9800000002", role="ngo")
-    ngo1_u.set_password("Ngo@1234")
+    ngo1_u = User(full_name="Meera Deshmukh", email="ngo@foodbridge.demo", phone="+91-9800000002", role="ngo", email_verified=True)
+    ngo1_u.set_password("NgoPass1234")
 
-    ngo2_u = User(full_name="Anil Joshi", email="seva@foodbridge.demo", phone="+91-9800000003", role="ngo")
-    ngo2_u.set_password("Ngo@1234")
+    ngo2_u = User(full_name="Anil Joshi", email="seva@foodbridge.demo", phone="+91-9800000003", role="ngo", email_verified=True)
+    ngo2_u.set_password("NgoPass1234")
 
-    ngo3_u = User(full_name="Priya Kulkarni", email="hope@foodbridge.demo", phone="+91-9800000006", role="ngo")
-    ngo3_u.set_password("Ngo@1234")
+    ngo3_u = User(full_name="Priya Kulkarni", email="hope@foodbridge.demo", phone="+91-9800000006", role="ngo", email_verified=True)
+    ngo3_u.set_password("NgoPass1234")
 
-    volunteer = User(full_name="Rohan Verma", email="volunteer@foodbridge.demo", phone="+91-9800000004", role="volunteer")
-    volunteer.set_password("Vol@1234")
+    volunteer = User(full_name="Rohan Verma", email="volunteer@foodbridge.demo", phone="+91-9800000004", role="volunteer", email_verified=True)
+    volunteer.set_password("VolPass1234")
 
-    admin = User(full_name="FoodBridge Admin", email="admin@foodbridge.demo", phone="+91-9800000005", role="admin")
-    admin.set_password("Admin@123")
+    admin = User(full_name="FoodBridge Admin", email="admin@foodbridge.demo", phone="+91-9800000005", role="admin", email_verified=True)
+    admin.set_password("AdminPass123")
 
     db.session.add_all([donor, ngo1_u, ngo2_u, ngo3_u, volunteer, admin])
     db.session.flush()

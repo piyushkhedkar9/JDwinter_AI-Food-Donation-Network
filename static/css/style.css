@@ -220,6 +220,10 @@ body {
     z-index: 1;
 }
 
+.leaflet-tile-pane {
+    filter: grayscale(45%) contrast(96%) brightness(102%);
+}
+
 .filter-pill {
     border: 1px solid var(--fb-border);
     background: #ffffff;

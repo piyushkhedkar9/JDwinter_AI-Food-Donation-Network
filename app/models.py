@@ -15,6 +15,9 @@ class User(db.Model):
     phone = db.Column(db.String(30), default="")
     password_hash = db.Column(db.String(256), nullable=False)
     role = db.Column(db.String(30), nullable=False, default="donor", index=True)
+    email_verified = db.Column(db.Boolean, default=False, nullable=False)
+    failed_login_attempts = db.Column(db.Integer, default=0, nullable=False)
+    locked_until = db.Column(db.DateTime, nullable=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     is_suspended = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
@@ -25,18 +28,25 @@ class User(db.Model):
     volunteer_profile = db.relationship("VolunteerProfile", backref="user", uselist=False, cascade="all, delete-orphan")
     organization = db.relationship("Organization", backref="user", uselist=False, cascade="all, delete-orphan")
     donations = db.relationship("Donation", backref="donor", lazy=True)
+    refresh_tokens = db.relationship("RefreshToken", backref="user", lazy=True, cascade="all, delete-orphan")
+    email_tokens = db.relationship("EmailToken", backref="user", lazy=True, cascade="all, delete-orphan")
 
     def set_password(self, raw_password: str) -> None:
-        self.password_hash = generate_password_hash(raw_password)
+        self.password_hash = generate_password_hash(raw_password, method="scrypt")
 
     def check_password(self, raw_password: str) -> bool:
         return check_password_hash(self.password_hash, raw_password)
+
+    def is_locked(self, now: Optional[datetime] = None) -> bool:
+        ref = now or datetime.utcnow()
+        return bool(self.locked_until and self.locked_until > ref)
 
     def to_dict(self, include_private: bool = False) -> Dict[str, Any]:
         data: Dict[str, Any] = {
             "id": self.id,
             "full_name": self.full_name,
             "role": self.role,
+            "email_verified": self.email_verified,
             "is_active": self.is_active,
             "is_suspended": self.is_suspended,
             "created_at": self.created_at.isoformat(),
@@ -55,6 +65,51 @@ class User(db.Model):
         return data
 
 
+class RefreshToken(db.Model):
+    __tablename__ = "refresh_tokens"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    family_id = db.Column(db.String(64), nullable=False, index=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    revoked_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class EmailToken(db.Model):
+    __tablename__ = "email_tokens"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    purpose = db.Column(db.String(30), nullable=False, index=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class OutboxEmail(db.Model):
+    __tablename__ = "outbox"
+
+    id = db.Column(db.Integer, primary_key=True)
+    recipient = db.Column(db.String(150), nullable=False, index=True)
+    subject = db.Column(db.String(200), nullable=False)
+    body_text = db.Column(db.Text, nullable=False)
+    body_html = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "recipient": self.recipient,
+            "subject": self.subject,
+            "body_text": self.body_text,
+            "body_html": self.body_html,
+            "created_at": self.created_at.isoformat(),
+        }
+
+
 class DonorProfile(db.Model):
     __tablename__ = "donor_profiles"
 
@@ -67,10 +122,13 @@ class DonorProfile(db.Model):
     city = db.Column(db.String(100), default="Nagpur")
     latitude = db.Column(db.Float, nullable=True)
     longitude = db.Column(db.Float, nullable=True)
-    verification_status = db.Column(db.String(30), default="pending", nullable=False)
+    verification_status = db.Column(db.String(30), default="pending", nullable=False, index=True)
+    verification_note = db.Column(db.String(250), default="")
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     def to_dict(self, include_private: bool = False) -> Dict[str, Any]:
+        lat = self.latitude if include_private or self.latitude is None else round(self.latitude, 2)
+        lng = self.longitude if include_private or self.longitude is None else round(self.longitude, 2)
         return {
             "id": self.id,
             "user_id": self.user_id,
@@ -79,9 +137,10 @@ class DonorProfile(db.Model):
             "license_number": self.license_number if include_private else "",
             "address": self.address if include_private else self.city,
             "city": self.city,
-            "latitude": self.latitude,
-            "longitude": self.longitude,
+            "latitude": lat,
+            "longitude": lng,
             "verification_status": self.verification_status,
+            "verification_note": self.verification_note if include_private else "",
         }
 
 
@@ -97,10 +156,13 @@ class Organization(db.Model):
     latitude = db.Column(db.Float, nullable=True)
     longitude = db.Column(db.Float, nullable=True)
     verification_status = db.Column(db.String(30), default="pending", nullable=False, index=True)
+    verification_note = db.Column(db.String(250), default="")
     contact_person = db.Column(db.String(120), default="")
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     def to_dict(self, include_private: bool = False) -> Dict[str, Any]:
+        lat = self.latitude if include_private or self.latitude is None else round(self.latitude, 2)
+        lng = self.longitude if include_private or self.longitude is None else round(self.longitude, 2)
         return {
             "id": self.id,
             "user_id": self.user_id,
@@ -108,9 +170,10 @@ class Organization(db.Model):
             "registration_no": self.registration_no if include_private else "",
             "address": self.address if include_private else self.city,
             "city": self.city,
-            "latitude": self.latitude,
-            "longitude": self.longitude,
+            "latitude": lat,
+            "longitude": lng,
             "verification_status": self.verification_status,
+            "verification_note": self.verification_note if include_private else "",
             "contact_person": self.contact_person if include_private else "",
         }
 
@@ -153,14 +216,16 @@ class VolunteerProfile(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     def to_dict(self, include_private: bool = False) -> Dict[str, Any]:
+        lat = self.latitude if include_private or self.latitude is None else round(self.latitude, 2)
+        lng = self.longitude if include_private or self.longitude is None else round(self.longitude, 2)
         return {
             "id": self.id,
             "user_id": self.user_id,
             "vehicle_type": self.vehicle_type,
             "service_area": self.service_area,
             "city": self.city,
-            "latitude": self.latitude,
-            "longitude": self.longitude,
+            "latitude": lat,
+            "longitude": lng,
             "availability_status": self.availability_status,
         }
 
@@ -205,8 +270,8 @@ class Donation(db.Model):
     donor_safety_confirmed = db.Column(db.Boolean, default=True, nullable=False)
     address = db.Column(db.String(250), nullable=False)
     city = db.Column(db.String(100), default="Nagpur", index=True)
-    latitude = db.Column(db.Float, nullable=True)
-    longitude = db.Column(db.Float, nullable=True)
+    latitude = db.Column(db.Float, nullable=True, index=True)
+    longitude = db.Column(db.Float, nullable=True, index=True)
     pickup_code = db.Column(db.String(12), default="")
     status = db.Column(db.String(30), default="Available", nullable=False, index=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
@@ -230,6 +295,8 @@ class Donation(db.Model):
             if self.donor and self.donor.donor_profile and self.donor.donor_profile.business_name
             else (self.donor.full_name if self.donor else "Donor")
         )
+        lat = self.latitude if include_contact or self.latitude is None else round(self.latitude, 2)
+        lng = self.longitude if include_contact or self.longitude is None else round(self.longitude, 2)
         return {
             "id": self.id,
             "donor_id": self.donor_id,
@@ -254,8 +321,8 @@ class Donation(db.Model):
             "donor_safety_confirmed": self.donor_safety_confirmed,
             "address": self.address if include_contact else self.city,
             "city": self.city,
-            "latitude": self.latitude,
-            "longitude": self.longitude,
+            "latitude": lat,
+            "longitude": lng,
             "pickup_code": self.pickup_code if include_contact else "",
             "status": self.status,
             "request_count": len(self.requests),
