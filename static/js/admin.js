@@ -22,6 +22,7 @@ async function loadAdminDashboard() {
         const s = sumRes.body.data;
         document.getElementById("aKpiUsers").textContent = s.total_users;
         document.getElementById("aKpiPendNgo").textContent = s.pending_ngos;
+        document.getElementById("aKpiPendDonor").textContent = s.pending_donors;
         document.getElementById("aKpiActive").textContent = s.active_donations;
         document.getElementById("aKpiComp").textContent = s.open_complaints;
 
@@ -53,6 +54,20 @@ async function loadAdminDashboard() {
         </tr>`).join("");
 
     const users = userRes.ok && userRes.body.success ? userRes.body.data : [];
+    const donorQueue = users.filter((u) => u.donor_profile && u.donor_profile.verification_status !== "verified");
+    document.getElementById("admDonorTable").innerHTML = donorQueue.length
+        ? donorQueue.map((u) => `
+            <tr>
+                <td>${fbEsc(u.full_name)}</td>
+                <td>${fbEsc(u.donor_profile.business_name)}</td>
+                <td>${fbEsc(u.donor_profile.city)}</td>
+                <td>${fbStatusBadge(u.donor_profile.verification_status)}</td>
+                <td>
+                    ${u.donor_profile.verification_status !== "verified" ? `<button class="btn btn-sm btn-fb me-1" onclick="admVerifyDonor(${u.donor_profile.id}, 'verified')">Approve</button>` : ""}
+                    ${u.donor_profile.verification_status !== "rejected" ? `<button class="btn btn-sm btn-outline-danger" onclick="admVerifyDonor(${u.donor_profile.id}, 'rejected')">Reject</button>` : ""}
+                </td>
+            </tr>`).join("")
+        : `<tr><td colspan="5" class="text-secondary">No donor verification requests.</td></tr>`;
     document.getElementById("admUserTable").innerHTML = users.map((u) => `
         <tr>
             <td>${fbEsc(u.full_name)}</td>
@@ -97,6 +112,15 @@ async function loadAdminDashboard() {
 
 async function admVerifyNgo(id, status) {
     const res = await fbApi(`/api/v1/admin/ngos/${id}/verify`, {
+        method: "PATCH",
+        body: JSON.stringify({ verification_status: status }),
+    });
+    fbAlert("admVerifyAlert", res.body.message, res.ok && res.body.success);
+    loadAdminDashboard();
+}
+
+async function admVerifyDonor(profileId, status) {
+    const res = await fbApi(`/api/v1/admin/donors/${profileId}/verify`, {
         method: "PATCH",
         body: JSON.stringify({ verification_status: status }),
     });

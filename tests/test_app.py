@@ -229,15 +229,26 @@ def test_donor_ngo_verification_geo_pagination_reports_and_privacy(client):
         headers={"Authorization": f"Bearer {donor_tok}"},
         json={"title": "Fresh Veg Biryani", "quantity": 40, "address": "14 Dharampeth, Nagpur"},
     ).status_code == 403
+    pending_donors = c.get("/api/v1/admin/summary").get_json()["data"]["pending_donors"]
+    assert pending_donors == 1
+    admin_users = c.get(
+        "/api/v1/admin/users",
+        headers={"Authorization": f"Bearer {admin_tok}"},
+    ).get_json()["data"]
+    donor_user = next(user for user in admin_users if user["role"] == "donor")
+    assert donor_user["donor_profile"]["verification_status"] == "pending"
 
     with app.app_context():
         from app.models import DonorProfile
         dp_id = DonorProfile.query.first().id
-    assert c.patch(
+    approval = c.patch(
         f"/api/v1/admin/donors/{dp_id}/verify",
         headers={"Authorization": f"Bearer {admin_tok}"},
         json={"verification_status": "verified", "note": "FSSAI checked"},
-    ).status_code == 200
+    )
+    assert approval.status_code == 200
+    assert approval.get_json()["data"]["verification_status"] == "verified"
+    assert c.get("/api/v1/admin/summary").get_json()["data"]["pending_donors"] == 0
 
     for org in c.get("/api/v1/ngos").get_json()["data"]:
         assert c.patch(

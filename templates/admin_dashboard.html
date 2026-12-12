@@ -6,7 +6,7 @@
     <aside class="sidebar">
         <div class="sidebar-heading">Admin &amp; AI Governance</div>
         <button class="sidebar-link active" onclick="fbSwitchTab('admOverview', this)"><i data-lucide="bar-chart-3" width="16"></i> Platform Overview</button>
-        <button class="sidebar-link" onclick="fbSwitchTab('admVerify', this)"><i data-lucide="shield-check" width="16"></i> NGO &amp; User Control</button>
+        <button class="sidebar-link" onclick="fbSwitchTab('admVerify', this)"><i data-lucide="shield-check" width="16"></i> Verification &amp; User Control</button>
         <button class="sidebar-link" onclick="fbSwitchTab('admComplaints', this)"><i data-lucide="alert-triangle" width="16"></i> Complaints &amp; Audit</button>
         <button class="sidebar-link" onclick="fbSwitchTab('admAI', this)"><i data-lucide="cpu" width="16"></i> OpenClaw, RAG &amp; n8n</button>
         <button class="sidebar-link" onclick="fbSwitchTab('admAiLogs', this)"><i data-lucide="file-text" width="16"></i> AI Usage Log</button>
@@ -26,6 +26,7 @@
             <div class="row g-3 mb-4">
                 <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Total Users</div><div class="kpi-number" id="aKpiUsers">0</div></div></div>
                 <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Pending NGOs</div><div class="kpi-number" id="aKpiPendNgo">0</div></div></div>
+                <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Pending Donors</div><div class="kpi-number" id="aKpiPendDonor">0</div></div></div>
                 <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Active Donations</div><div class="kpi-number" id="aKpiActive">0</div></div></div>
                 <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Open Complaints</div><div class="kpi-number" id="aKpiComp">0</div></div></div>
             </div>
@@ -37,8 +38,15 @@
 
         <!-- NGO Verification & Users -->
         <section id="admVerify" class="dash-section d-none">
-            <h2 class="h5 fw-bold mb-3">NGO Verification &amp; User Management</h2>
+            <h2 class="h5 fw-bold mb-3">Donor &amp; NGO Verification</h2>
             <div id="admVerifyAlert"></div>
+            <div class="saas-card p-3 mb-4 table-responsive">
+                <h3 class="h6 fw-bold mb-2">Donor Verification Queue</h3>
+                <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>Donor</th><th>Business</th><th>City</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody id="admDonorTable"></tbody>
+                </table>
+            </div>
             <div class="saas-card p-3 mb-4 table-responsive">
                 <h3 class="h6 fw-bold mb-2">NGO Organizations</h3>
                 <table class="table table-hover align-middle mb-0">
