@@ -204,9 +204,16 @@ def test_seed_demo_accounts_can_login_even_if_previously_unverified(client):
         refreshed = User.query.filter_by(email="donor@foodbridge.demo").first()
         assert refreshed.email_verified is True
 
-    login = c.post("/api/v1/auth/login", json={"email": "donor@foodbridge.demo", "password": "DonorPass123"})
-    assert login.status_code == 200, login.get_json()
-    assert login.get_json()["data"]["user"]["role"] == "donor"
+    demo_accounts = [
+        ("donor@foodbridge.demo", "DonorPass123", "donor"),
+        ("ngo@foodbridge.demo", "NgoPass1234", "ngo"),
+        ("volunteer@foodbridge.demo", "VolPass1234", "volunteer"),
+        ("admin@foodbridge.demo", "AdminPass123", "admin"),
+    ]
+    for email, password, role in demo_accounts:
+        login = c.post("/api/v1/auth/login", json={"email": email, "password": password})
+        assert login.status_code == 200, login.get_json()
+        assert login.get_json()["data"]["user"]["role"] == role
 
 
 def test_donor_ngo_verification_geo_pagination_reports_and_privacy(client):

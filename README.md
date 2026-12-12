@@ -28,10 +28,19 @@ Open `http://127.0.0.1:5000` in your browser.
 
 ### Local Development Seeding & Admin Setup
 ```bat
+flask --app run db upgrade
 flask --app run seed-demo
 flask --app run create-admin
 ```
 *(Demo seeding refuses to run when `ENV=production`.)*
+
+Seeded demo accounts are already verified for local role testing:
+- Donor: `donor@foodbridge.demo` / `DonorPass123`
+- NGO: `ngo@foodbridge.demo` / `NgoPass1234`
+- Volunteer: `volunteer@foodbridge.demo` / `VolPass1234`
+- Admin: `admin@foodbridge.demo` / `AdminPass123`
+
+Newly registered accounts still require email verification.
 
 ## Running Automated Tests (Pytest)
 ```bat

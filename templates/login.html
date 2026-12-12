@@ -77,6 +77,12 @@ async function demoSignIn(email, password, redirectUrl) {
         method: "POST",
         body: JSON.stringify({ email, password })
     });
+    const code = res.body.error && res.body.error.code;
+    if (code === "INVALID_CREDENTIALS" || code === "EMAIL_UNVERIFIED") {
+        fbAlert("loginAlert", "Demo sign-in is unavailable. Run `flask --app run seed-demo` to restore the verified demo accounts.", false);
+        document.getElementById("resendHint").classList.add("d-none");
+        return;
+    }
     handleLoginResult(res, redirectUrl);
 }
 

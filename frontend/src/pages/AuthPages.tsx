@@ -68,9 +68,14 @@ export function LoginPage() {
     setErrorCode(null);
     setBusy(true);
     try {
-      await finish(await completeLogin(demoEmail, demoPassword));
+      const result = await completeLogin(demoEmail, demoPassword);
+      if (!result.ok && (result.code === "INVALID_CREDENTIALS" || result.code === "EMAIL_UNVERIFIED")) {
+        setMsg("Demo sign-in is unavailable. Run `flask --app run seed-demo` to restore the verified demo accounts.");
+        return;
+      }
+      await finish(result);
     } catch {
-      setMsg("Unable to reach the server. Seed demo data with `flask seed-demo` if accounts are missing.");
+      setMsg("Unable to reach the server. Start the backend and seed demo data with `flask --app run seed-demo` if accounts are missing.");
     } finally {
       setBusy(false);
     }
