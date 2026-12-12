@@ -31,8 +31,12 @@
                 <div class="col-md-3 col-6"><div class="kpi-card"><div class="kpi-title">Open Complaints</div><div class="kpi-number" id="aKpiComp">0</div></div></div>
             </div>
             <div class="saas-card p-3">
-                <h2 class="h6 fw-bold mb-3">Category Distribution</h2>
-                <canvas id="adminChart" height="90"></canvas>
+                <h2 class="h6 fw-bold mb-1">Donation Categories</h2>
+                <p class="small text-secondary mb-3">Donation listing counts by food category.</p>
+                <div id="adminChartEmpty" class="small text-secondary text-center py-4">No donation data available yet.</div>
+                <div id="adminChartWrap" class="d-none" style="height: 280px; max-width: 1000px;">
+                    <canvas id="adminChart"></canvas>
+                </div>
             </div>
         </section>
 

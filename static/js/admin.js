@@ -27,16 +27,40 @@ async function loadAdminDashboard() {
         document.getElementById("aKpiComp").textContent = s.open_complaints;
 
         const cats = s.category_breakdown || {};
+        const categoryNames = Object.keys(cats);
+        const chartWrap = document.getElementById("adminChartWrap");
+        const chartEmpty = document.getElementById("adminChartEmpty");
+        chartWrap?.classList.toggle("d-none", categoryNames.length === 0);
+        chartEmpty?.classList.toggle("d-none", categoryNames.length > 0);
+        if (adminChartInst) {
+            adminChartInst.destroy();
+            adminChartInst = null;
+        }
         const ctx = document.getElementById("adminChart")?.getContext("2d");
-        if (ctx) {
-            if (adminChartInst) adminChartInst.destroy();
+        if (ctx && categoryNames.length > 0) {
+            const colors = ["#15803d", "#0f172a", "#0284c7", "#d97706", "#7c3aed"];
             adminChartInst = new Chart(ctx, {
-                type: "doughnut",
+                type: "bar",
                 data: {
-                    labels: Object.keys(cats).length ? Object.keys(cats) : ["None"],
-                    datasets: [{ data: Object.values(cats).length ? Object.values(cats) : [1], backgroundColor: ["#15803d", "#0f172a", "#0284c7", "#d97706", "#7c3aed"] }],
+                    labels: categoryNames,
+                    datasets: [{
+                        label: "Donation listings",
+                        data: categoryNames.map((name) => cats[name]),
+                        backgroundColor: categoryNames.map((_, index) => colors[index % colors.length]),
+                        borderRadius: 5,
+                        maxBarThickness: 30,
+                    }],
                 },
-                options: { responsive: true, maintainAspectRatio: true },
+                options: {
+                    indexAxis: "y",
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { beginAtZero: true, ticks: { precision: 0 } },
+                        y: { grid: { display: false } },
+                    },
+                },
             });
         }
     }
