@@ -56,12 +56,11 @@ let filterLat = null;
 let filterLng = null;
 
 function useBrowserDistance() {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(pos => {
+    fbGetCurrentPosition(pos => {
         filterLat = pos.coords.latitude;
         filterLng = pos.coords.longitude;
         loadMarketplace();
-    });
+    }, message => fbAlert("mktAlert", message, false));
 }
 
 async function loadMarketplace() {

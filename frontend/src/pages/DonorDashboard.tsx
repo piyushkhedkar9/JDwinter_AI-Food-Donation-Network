@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "../lib/api";
+import { getCurrentLocation } from "../lib/geolocation";
 import { useAuth } from "../context/AuthContext";
 import { LeafletMap } from "../components/LeafletMap";
 import { Badge, Button, EmptyState, Input, Select, Skeleton, Tabs, Toast } from "../components/ui";
@@ -104,6 +105,17 @@ export function DonorDashboard() {
     qc.invalidateQueries({ queryKey: ["donor-donations"] });
   };
 
+  const useMyLocation = async () => {
+    try {
+      const location = await getCurrentLocation();
+      setLat(location.latitude);
+      setLng(location.longitude);
+      notify("Pickup coordinates updated from your location.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Unable to get your location.");
+    }
+  };
+
   const activeCount = donations.filter((d) => ["Available", "Requested", "Accepted"].includes(d.status)).length;
   const totalServings = donations.reduce((a, d) => a + (d.servings || 0), 0);
 
@@ -160,7 +172,7 @@ export function DonorDashboard() {
           <div className="fb-card">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
               <strong style={{ fontSize: 14 }}>Click map to pin pickup coordinates</strong>
-              <Button size="sm" variant="secondary" onClick={() => navigator.geolocation?.getCurrentPosition((p) => { setLat(p.coords.latitude); setLng(p.coords.longitude); })}>
+              <Button size="sm" variant="secondary" onClick={useMyLocation}>
                 Use my location
               </Button>
             </div>

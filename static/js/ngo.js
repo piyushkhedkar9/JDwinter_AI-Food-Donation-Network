@@ -1,4 +1,5 @@
 let ngoMap = null;
+let ngoMarkerLayer = null;
 let ngoLat = 21.1458;
 let ngoLng = 79.0882;
 
@@ -35,12 +36,11 @@ async function loadNgoDashboard() {
 }
 
 function ngoFilterNearMe() {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition((pos) => {
+    fbGetCurrentPosition((pos) => {
         ngoLat = pos.coords.latitude;
         ngoLng = pos.coords.longitude;
         loadNgoDonations();
-    });
+    }, (message) => fbAlert("ngoActionAlert", message, false));
 }
 
 async function loadNgoDonations() {
@@ -79,14 +79,18 @@ async function loadNgoDonations() {
     if (mapEl) {
         if (!ngoMap) {
             ngoMap = L.map(mapEl).setView([ngoLat, ngoLng], 12);
-            L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(ngoMap);
+            fbAddTileLayerWithFallback(ngoMap, mapEl);
+            ngoMarkerLayer = L.layerGroup().addTo(ngoMap);
+            window.addEventListener("resize", () => ngoMap?.invalidateSize({ pan: false }));
         }
+        ngoMarkerLayer.clearLayers();
         avail.forEach((d) => {
             if (d.latitude && d.longitude) {
-                L.marker([d.latitude, d.longitude]).addTo(ngoMap)
+                L.marker([d.latitude, d.longitude]).addTo(ngoMarkerLayer)
                     .bindPopup(`<strong>${fbEsc(d.title)}</strong><br>${d.servings} servings`);
             }
         });
+        window.setTimeout(() => ngoMap?.invalidateSize({ pan: false }), 120);
     }
 }
 

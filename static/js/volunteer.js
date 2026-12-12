@@ -1,4 +1,5 @@
 let volMap = null;
+let volMarkerLayer = null;
 
 async function loadVolunteerDashboard() {
     const user = await fbLoadUser();
@@ -41,17 +42,21 @@ async function loadVolunteerDashboard() {
     const mapEl = document.getElementById("volMap");
     if (mapEl && !volMap) {
         volMap = L.map(mapEl).setView([21.1458, 79.0882], 12);
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(volMap);
+        fbAddTileLayerWithFallback(volMap, mapEl);
+        volMarkerLayer = L.layerGroup().addTo(volMap);
+        window.addEventListener("resize", () => volMap?.invalidateSize({ pan: false }));
     }
     if (volMap) {
+        volMarkerLayer.clearLayers();
         items.forEach((p) => {
             if (p.pickup_lat && p.pickup_lng) {
-                L.marker([p.pickup_lat, p.pickup_lng]).addTo(volMap).bindPopup(`Pickup: ${fbEsc(p.donation_title)}`);
+                L.marker([p.pickup_lat, p.pickup_lng]).addTo(volMarkerLayer).bindPopup(`Pickup: ${fbEsc(p.donation_title)}`);
             }
             if (p.ngo_lat && p.ngo_lng) {
-                L.circleMarker([p.ngo_lat, p.ngo_lng], { color: "#15803d", radius: 7 }).addTo(volMap).bindPopup(`Drop-off: ${fbEsc(p.ngo_name)}`);
+                L.circleMarker([p.ngo_lat, p.ngo_lng], { color: "#15803d", radius: 7 }).addTo(volMarkerLayer).bindPopup(`Drop-off: ${fbEsc(p.ngo_name)}`);
             }
         });
+        window.setTimeout(() => volMap.invalidateSize({ pan: false }), 120);
     }
 }
 

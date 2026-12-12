@@ -305,10 +305,7 @@ function filterNetworkNodes(filterType, btnEl) {
 
 document.addEventListener("DOMContentLoaded", async () => {
     landingMap = L.map("landingMap", { zoomControl: true }).setView([21.1458, 79.0882], 12);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: "&copy; OpenStreetMap contributors",
-        maxZoom: 19
-    }).addTo(landingMap);
+    fbAddTileLayerWithFallback(landingMap, "landingMap");
     markerLayer = L.layerGroup().addTo(landingMap);
 
     setTimeout(() => landingMap.invalidateSize(), 200);

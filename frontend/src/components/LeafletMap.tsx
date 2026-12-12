@@ -23,10 +23,13 @@ export function LeafletMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const onSelectLocationRef = useRef(onSelectLocation);
   const [tileError, setTileError] = useState(false);
+  onSelectLocationRef.current = onSelectLocation;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+    setTileError(false);
     const map = L.map(containerRef.current).setView([21.1458, 79.0882], 12);
     const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors",
@@ -36,20 +39,27 @@ export function LeafletMap({
     tiles.addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
 
-    if (onSelectLocation) {
-      map.on("click", (e: L.LeafletMouseEvent) => {
-        onSelectLocation(Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6)));
-      });
-    }
+    map.on("click", (e: L.LeafletMouseEvent) => {
+      onSelectLocationRef.current?.(Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6)));
+    });
 
     mapRef.current = map;
-    setTimeout(() => map.invalidateSize(), 150);
+    const invalidateSize = () => map.invalidateSize({ pan: false });
+    const resizeObserver =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(invalidateSize);
+    resizeObserver?.observe(containerRef.current);
+    window.addEventListener("resize", invalidateSize);
+    const frame = window.requestAnimationFrame(invalidateSize);
 
     return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", invalidateSize);
+      resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
+      layerRef.current = null;
     };
-  }, [onSelectLocation]);
+  }, []);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -84,7 +94,7 @@ export function LeafletMap({
     } else if (bounds.length === 1) {
       map.setView(bounds[0], 13);
     }
-    setTimeout(() => map.invalidateSize(), 100);
+    window.requestAnimationFrame(() => map.invalidateSize({ pan: false }));
   }, [nodes]);
 
   return (
@@ -114,8 +124,38 @@ export function LeafletMap({
             zIndex: 500,
           }}
         >
-          Map tiles offline — coordinate pins remain active.
+          Map tiles are unavailable. Locations and coordinates remain available below.
         </div>
+      )}
+      {tileError && nodes.length > 0 && (
+        <ul
+          aria-label="Map location fallback"
+          style={{
+            margin: "8px 0 0",
+            padding: "8px 12px 8px 28px",
+            border: "1px solid var(--fb-border)",
+            borderRadius: 8,
+            background: "#fff",
+            fontSize: 12,
+          }}
+        >
+          {nodes.map((node) => (
+            <li key={node.id} style={{ marginBottom: 4 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  mapRef.current?.setView([node.lat, node.lng], 14);
+                  onSelectLocationRef.current?.(node.lat, node.lng);
+                }}
+                style={{ padding: 0, border: 0, background: "none", color: "var(--fb-primary)", cursor: "pointer" }}
+              >
+                {node.name}
+              </button>
+              {" — "}
+              {node.detail} ({node.lat.toFixed(4)}, {node.lng.toFixed(4)})
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

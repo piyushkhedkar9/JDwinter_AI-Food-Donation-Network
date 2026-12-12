@@ -111,18 +111,71 @@ async function fbQuickDemoSwitch(email, password, redirectUrl) {
     }
 }
 
-function detectGeo(latId, lngId) {
-    if (!navigator.geolocation) {
-        alert("Browser geolocation is not supported.");
+function fbGetCurrentPosition(onSuccess, onError = (message) => alert(message)) {
+    const localHosts = ["localhost", "127.0.0.1", "::1"];
+    if (window.isSecureContext === false && !localHosts.includes(window.location.hostname)) {
+        onError("Location requires HTTPS or localhost. Open the app over HTTPS or use localhost.");
         return;
     }
+    if (!navigator.geolocation) {
+        onError("This browser does not support location access.");
+        return;
+    }
+
     navigator.geolocation.getCurrentPosition(
-        (pos) => {
-            document.getElementById(latId).value = pos.coords.latitude.toFixed(6);
-            document.getElementById(lngId).value = pos.coords.longitude.toFixed(6);
+        onSuccess,
+        (error) => {
+            const message = error.code === 1
+                ? "Location permission was denied. Allow location access in your browser settings."
+                : error.code === 2
+                    ? "Your location is unavailable. Check device location services and try again."
+                    : "Location request timed out. Please try again.";
+            onError(message);
         },
-        () => alert("Location permission denied; please enter coordinates or pick on map.")
+        { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
     );
+}
+
+function fbAddTileLayerWithFallback(map, mapElement) {
+    const element = typeof mapElement === "string" ? document.getElementById(mapElement) : mapElement;
+    const layer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 19,
+    });
+    layer.on("tileerror", () => {
+        if (!element || element.querySelector("[data-map-tile-fallback]")) return;
+        const fallback = document.createElement("div");
+        fallback.dataset.mapTileFallback = "true";
+        fallback.setAttribute("role", "status");
+        fallback.textContent = "Map tiles are unavailable. Location coordinates remain usable.";
+        Object.assign(fallback.style, {
+            position: "absolute",
+            zIndex: "1000",
+            left: "10px",
+            bottom: "10px",
+            padding: "6px 10px",
+            borderRadius: "6px",
+            background: "#fff",
+            color: "#475569",
+            fontSize: "12px",
+        });
+        element.appendChild(fallback);
+    });
+    layer.addTo(map);
+    return layer;
+}
+
+function detectGeo(latId, lngId) {
+    fbGetCurrentPosition((pos) => {
+        const lat = document.getElementById(latId);
+        const lng = document.getElementById(lngId);
+        if (!lat || !lng) {
+            alert("Could not find the coordinate fields on this page.");
+            return;
+        }
+        lat.value = pos.coords.latitude.toFixed(6);
+        lng.value = pos.coords.longitude.toFixed(6);
+    });
 }
 
 function fbSwitchTab(tabId, btnEl) {
@@ -130,6 +183,7 @@ function fbSwitchTab(tabId, btnEl) {
     document.getElementById(tabId)?.classList.remove("d-none");
     document.querySelectorAll(".sidebar-link").forEach((b) => b.classList.remove("active"));
     btnEl?.classList.add("active");
+    window.setTimeout(() => window.dispatchEvent(new Event("resize")), 120);
 }
 
 async function fbLoadNotifications(targetId) {

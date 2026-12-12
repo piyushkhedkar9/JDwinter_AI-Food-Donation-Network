@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "../lib/api";
+import { getCurrentLocation } from "../lib/geolocation";
 import { useAuth } from "../context/AuthContext";
 import { Badge, Button, EmptyState, Input, Select, Skeleton, Toast } from "../components/ui";
 
@@ -45,10 +46,15 @@ export function MarketplacePage() {
     },
   });
 
-  const useMyLocation = () => {
-    navigator.geolocation?.getCurrentPosition((pos) => {
-      setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-    });
+  const useMyLocation = async () => {
+    try {
+      const location = await getCurrentLocation();
+      setCoords({ lat: location.latitude, lng: location.longitude });
+      setToast("Using your current location for distance filtering.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Unable to get your location.");
+    }
+    setTimeout(() => setToast(null), 3000);
   };
 
   const requestDonation = async (id: number, qty: number) => {

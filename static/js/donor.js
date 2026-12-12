@@ -110,13 +110,15 @@ function initDonorMap() {
     const el = document.getElementById("donorPickMap");
     if (!el || donorMapInst) return;
     donorMapInst = L.map(el).setView([21.1425, 79.0607], 12);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(donorMapInst);
+    fbAddTileLayerWithFallback(donorMapInst, el);
     donorMarker = L.marker([21.1425, 79.0607]).addTo(donorMapInst);
     donorMapInst.on("click", (e) => {
         document.getElementById("cLat").value = e.latlng.lat.toFixed(6);
         document.getElementById("cLng").value = e.latlng.lng.toFixed(6);
         donorMarker.setLatLng(e.latlng);
     });
+    window.addEventListener("resize", () => donorMapInst?.invalidateSize({ pan: false }));
+    window.setTimeout(() => donorMapInst?.invalidateSize({ pan: false }), 120);
 }
 
 async function donorAiSuggest() {
